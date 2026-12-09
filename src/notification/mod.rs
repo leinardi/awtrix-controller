@@ -43,7 +43,8 @@ use thiserror::Error;
 use tracing::warn;
 
 use crate::clock::{Clock, resolve_local};
-use crate::config::{MonthDay, Repeat, ScheduledNotificationConfig, TimeOfDay};
+use crate::config::{MonthDay, QuietHoursConfig, Repeat, ScheduledNotificationConfig, TimeOfDay};
+use crate::energysaving::Window;
 use crate::model::{AppContent, Notification, TextContent};
 use crate::scheduler::Scheduler;
 
@@ -72,6 +73,8 @@ pub struct UnknownWeekday(String);
 /// Schedules the configured notifications and publishes each one when it fires.
 pub struct ScheduledNotifier {
     notifications: Vec<ScheduledNotificationConfig>,
+    /// When notifications play no melody.
+    quiet_hours: Option<Window>,
     zone: TimeZone,
     clock: Arc<dyn Clock>,
     publish: Publish,
@@ -87,16 +90,18 @@ enum Schedule {
 }
 
 impl ScheduledNotifier {
-    /// A notifier for `notifications`, local to `zone`.
+    /// A notifier for `notifications`, silent within `quiet_hours`, local to `zone`.
     #[must_use]
     pub fn new(
         notifications: Vec<ScheduledNotificationConfig>,
+        quiet_hours: Option<QuietHoursConfig>,
         zone: TimeZone,
         clock: Arc<dyn Clock>,
         publish: Publish,
     ) -> Self {
         Self {
             notifications,
+            quiet_hours: quiet_hours.map(|quiet| Window::new(quiet.start, quiet.end, zone.clone())),
             zone,
             clock,
             publish,
@@ -135,8 +140,9 @@ impl ScheduledNotifier {
         }
     }
 
-    /// The scheduled action for `entry`: build the notification at the time it fires and publish
-    /// it to every connected device, logging each failure.
+    /// The scheduled action for `entry`: build the notification at the time it fires, without its
+    /// melody within the quiet hours, and publish it to every connected device, logging each
+    /// failure.
     fn action(
         &self,
         entry: &Arc<ScheduledNotificationConfig>,
@@ -147,10 +153,15 @@ impl ScheduledNotifier {
         let clock = Arc::clone(&self.clock);
         let zone = self.zone.clone();
         let publish = Arc::clone(&self.publish);
+        let quiet_hours = self.quiet_hours.clone();
 
         move || {
-            let year = clock.now().to_zoned_datetime(zone.clone()).year();
-            let notification = Arc::new(build_notification(&entry, year));
+            let now = clock.now();
+            let year = now.to_zoned_datetime(zone.clone()).year();
+            let quiet = quiet_hours
+                .as_ref()
+                .is_some_and(|window| window.is_active(now));
+            let notification = Arc::new(build_notification(&entry, year, quiet));
             let entry = Arc::clone(&entry);
             let clients = connected_ids();
             let publish = Arc::clone(&publish);
@@ -233,8 +244,9 @@ fn next_occurrence(schedule: Schedule, from: Timestamp, time: Time, zone: &TimeZ
     }
 }
 
-/// The notification an entry publishes, its message formatted for `year`.
-fn build_notification(entry: &ScheduledNotificationConfig, year: i16) -> Notification {
+/// The notification an entry publishes, its message formatted for `year`, without its melody
+/// when `quiet`.
+fn build_notification(entry: &ScheduledNotificationConfig, year: i16, quiet: bool) -> Notification {
     Notification {
         content: AppContent {
             text: Some(TextContent::plain(format_message(entry, year))),
@@ -244,7 +256,11 @@ fn build_notification(entry: &ScheduledNotificationConfig, year: i16) -> Notific
             scroll_speed: entry.scroll_speed,
             ..AppContent::default()
         },
-        rtttl: entry.rtttl.clone(),
+        rtttl: if quiet {
+            String::new()
+        } else {
+            entry.rtttl.clone()
+        },
         wakeup: entry.wakeup,
         ..Notification::default()
     }

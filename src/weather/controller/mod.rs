@@ -42,6 +42,7 @@ use super::mapping::{EventType, select_overlay};
 use super::state::StateManager;
 use crate::clock::Clock;
 use crate::config::{LocationConfig, WeatherConfig, load_time_zone};
+use crate::energysaving::Window;
 use crate::model::{AppContent, Notification, OverlayEffect, TextContent};
 use crate::scheduler::Scheduler;
 use crate::state::{self, StateError};
@@ -105,6 +106,8 @@ pub struct Controller {
     longitude: f64,
     timezone: String,
     zone: TimeZone,
+    /// When notifications play no melody.
+    quiet_hours: Option<Window>,
     clock: Arc<dyn Clock>,
     fetch: FetchFunction,
     publisher: Arc<dyn Publisher>,
@@ -143,17 +146,30 @@ impl Controller {
         publisher: Arc<dyn Publisher>,
         cancel: &CancellationToken,
     ) -> Arc<Self> {
-        let timezone = if timezone.is_empty() {
+        // The quiet hours are wall-clock times, like the energy-saving window: without a
+        // configured zone they follow the system's, as the rest of the schedule does.
+        let configured = !timezone.is_empty();
+        let timezone = if configured {
+            timezone
+        } else {
             warn!("weather: no timezone configured; using UTC");
             "UTC"
-        } else {
-            timezone
         };
+        let zone = load_time_zone(timezone).unwrap_or(TimeZone::UTC);
+        let quiet_zone = if configured {
+            zone.clone()
+        } else {
+            TimeZone::system()
+        };
+        let quiet_hours = config
+            .quiet_hours
+            .map(|quiet| Window::new(quiet.start, quiet.end, quiet_zone));
         Arc::new(Self {
             config,
             latitude: location.latitude,
             longitude: location.longitude,
-            zone: load_time_zone(timezone).unwrap_or(TimeZone::UTC),
+            zone,
+            quiet_hours,
             timezone: timezone.to_owned(),
             clock,
             fetch,
@@ -377,7 +393,8 @@ impl Controller {
         self.publisher.publish(client_id, notification).await
     }
 
-    /// The notification for one event: its text and icon, yellow text when severe.
+    /// The notification for one event: its text and icon, yellow text when severe, and the
+    /// melody unless it is sent within the quiet hours.
     fn notification(&self, candidate: &EventCandidate) -> Notification {
         let text = format!(
             "{} from {}",
@@ -396,10 +413,21 @@ impl Controller {
                 repeat: Some(self.config.notification_text_repeat),
                 ..AppContent::default()
             },
-            rtttl: self.config.rtttl.clone(),
+            rtttl: if self.is_quiet() {
+                String::new()
+            } else {
+                self.config.rtttl.clone()
+            },
             wakeup: true,
             ..Notification::default()
         }
+    }
+
+    /// Whether now lies within the quiet hours.
+    fn is_quiet(&self) -> bool {
+        self.quiet_hours
+            .as_ref()
+            .is_some_and(|window| window.is_active(self.clock.now()))
     }
 
     /// `instant` as HH:MM in the configured time zone.

@@ -30,6 +30,7 @@ use tracing_setup::testing::Capture;
 
 use super::*;
 use crate::clock::TokioClock;
+use crate::config::QuietHoursConfig;
 use crate::test_support;
 
 fn instant(text: &str) -> Timestamp {
@@ -113,6 +114,7 @@ fn config() -> WeatherConfig {
         notify_snow: true,
         notify_fog: true,
         rtttl: String::new(),
+        quiet_hours: None,
     }
 }
 
@@ -545,6 +547,38 @@ async fn notification_payload() {
             ..Notification::default()
         }
     );
+}
+
+/// Within the quiet hours a weather notification is shown without its melody; outside them, a
+/// window spanning midnight included, it keeps it. The hours are local to the configured zone.
+#[tokio::test(start_paused = true)]
+async fn quiet_hours_silence_the_melody() {
+    let melody = "alarm:d=4,o=5,b=100:c";
+    // The base time is 13:00 in Berlin.
+    for (start, end, expected) in [
+        ("12:30", "13:30", ""),
+        ("23:00", "08:00", melody),
+        ("12:00", "13:00", melody),
+    ] {
+        let quiet = WeatherConfig {
+            rtttl: melody.to_owned(),
+            quiet_hours: Some(QuietHoursConfig {
+                start: start.parse().expect("start"),
+                end: end.parse().expect("end"),
+            }),
+            ..config()
+        };
+        let mut harness = harness(
+            quiet,
+            vec![Response::Points(points(95))],
+            &["device1"],
+            "Europe/Berlin",
+        );
+        let (_, notification) = next(&mut harness.published).await;
+        harness.stop().await;
+        assert_eq!(notification.rtttl, expected, "quiet hours {start}-{end}");
+        assert!(notification.wakeup);
+    }
 }
 
 /// Every event type's text and icon, as Go wrote them.

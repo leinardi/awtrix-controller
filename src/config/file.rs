@@ -47,6 +47,8 @@ pub(super) struct FileConfig {
     #[serde(deserialize_with = "lenient::list")]
     pub scheduled_notifications: Vec<FileScheduledNotification>,
     #[serde(deserialize_with = "lenient::or_default")]
+    pub scheduled_notifications_quiet_hours: FileQuietHours,
+    #[serde(deserialize_with = "lenient::or_default")]
     pub weather: FileWeather,
     #[serde(deserialize_with = "lenient::or_default")]
     pub log_format: String,
@@ -89,6 +91,15 @@ pub(super) struct FileLocation {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub(super) struct FileEnergySaving {
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub start: String,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub end: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub(super) struct FileQuietHours {
     #[serde(deserialize_with = "lenient::or_default")]
     pub start: String,
     #[serde(deserialize_with = "lenient::or_default")]
@@ -202,4 +213,6 @@ pub(super) struct FileWeather {
     pub notify_fog: Option<bool>,
     #[serde(deserialize_with = "lenient::or_default")]
     pub rtttl: String,
+    #[serde(deserialize_with = "lenient::or_default")]
+    pub quiet_hours: FileQuietHours,
 }

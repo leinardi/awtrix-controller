@@ -398,6 +398,7 @@ fn start_notifications(
     };
     ScheduledNotifier::new(
         config.scheduled_notifications.clone(),
+        config.scheduled_notifications_quiet_hours,
         zone,
         Arc::clone(clock),
         publish,

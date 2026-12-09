@@ -68,7 +68,7 @@ pub use defaults::{
 pub use time_of_day::{MonthDay, ParseError, TimeOfDay};
 pub use timezone::{UnknownTimeZone, load_time_zone};
 
-use file::{FileConfig, FileScheduledNotification, FileThemeColors, FileWeather};
+use file::{FileConfig, FileQuietHours, FileScheduledNotification, FileThemeColors, FileWeather};
 
 /// The validated application configuration.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +85,8 @@ pub struct Config {
     pub theme: ThemeConfig,
     /// The valid scheduled notifications; invalid entries are dropped with a warning.
     pub scheduled_notifications: Vec<ScheduledNotificationConfig>,
+    /// When scheduled notifications play no melody; `None` when they always may.
+    pub scheduled_notifications_quiet_hours: Option<QuietHoursConfig>,
     /// The weather overlay and warnings.
     pub weather: WeatherConfig,
     /// The log output format.
@@ -133,6 +135,17 @@ pub struct EnergySavingConfig {
     pub start: String,
     /// The end, HH:MM.
     pub end: String,
+}
+
+/// A daily window in which notifications are shown without their melody, as wall-clock times in
+/// the configured time zone. The window may span midnight (start 23:00, end 08:00); an end equal
+/// to the start makes it last the whole day.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuietHoursConfig {
+    /// The start.
+    pub start: TimeOfDay,
+    /// The end.
+    pub end: TimeOfDay,
 }
 
 /// The colours of the day and night themes.
@@ -256,6 +269,8 @@ pub struct WeatherConfig {
     pub notify_fog: bool,
     /// An optional RTTTL melody played with each weather notification.
     pub rtttl: String,
+    /// When weather notifications play no melody; `None` when they always may.
+    pub quiet_hours: Option<QuietHoursConfig>,
 }
 
 /// The log output format (`log_format`).
@@ -330,6 +345,16 @@ pub enum ConfigError {
         field: &'static str,
         /// The value given.
         value: i64,
+    },
+    /// A quiet-hours time is not HH:MM, or only one of the start and the end is given.
+    #[error("{key}.{field}: {source}")]
+    InvalidQuietHours {
+        /// The quiet-hours key: `weather.quiet_hours` or `scheduled_notifications_quiet_hours`.
+        key: &'static str,
+        /// `start` or `end`.
+        field: &'static str,
+        /// The cause.
+        source: ParseError,
     },
     /// `log_format` is neither `text` nor `json`.
     #[error("log_format {value:?}: must be \"text\" or \"json\"")]
@@ -436,6 +461,10 @@ fn validate(file: FileConfig) -> Result<Config, ConfigError> {
         .into_iter()
         .filter_map(scheduled_notification)
         .collect();
+    let scheduled_notifications_quiet_hours = quiet_hours(
+        &file.scheduled_notifications_quiet_hours,
+        "scheduled_notifications_quiet_hours",
+    )?;
 
     let weather = weather(file.weather)?;
     let log_format = log_format(file.log_format)?;
@@ -450,6 +479,7 @@ fn validate(file: FileConfig) -> Result<Config, ConfigError> {
         energy_saving,
         theme,
         scheduled_notifications,
+        scheduled_notifications_quiet_hours,
         weather,
         log_format,
     })
@@ -739,7 +769,27 @@ fn weather(file: FileWeather) -> Result<WeatherConfig, ConfigError> {
         // Fog is noisier, so it is off unless asked for.
         notify_fog: file.notify_fog.unwrap_or(false),
         rtttl: file.rtttl,
+        quiet_hours: quiet_hours(&file.quiet_hours, "weather.quiet_hours")?,
     })
+}
+
+/// A quiet-hours window: `None` when neither time is given, else both must be HH:MM.
+fn quiet_hours(
+    file: &FileQuietHours,
+    key: &'static str,
+) -> Result<Option<QuietHoursConfig>, ConfigError> {
+    if file.start.is_empty() && file.end.is_empty() {
+        return Ok(None);
+    }
+    let time = |field: &'static str, value: &str| {
+        value
+            .parse::<TimeOfDay>()
+            .map_err(|source| ConfigError::InvalidQuietHours { key, field, source })
+    };
+    Ok(Some(QuietHoursConfig {
+        start: time("start", &file.start)?,
+        end: time("end", &file.end)?,
+    }))
 }
 
 fn log_format(value: String) -> Result<LogFormat, ConfigError> {
@@ -782,6 +832,8 @@ pub struct ConfigDebugView<'config> {
     pub theme_night_content: &'config str,
     /// How many scheduled notifications are valid.
     pub scheduled_notifications_count: usize,
+    /// `scheduled_notifications_quiet_hours`.
+    pub scheduled_notifications_quiet_hours: Option<QuietHoursConfig>,
     /// `weather.enabled`.
     pub weather_enabled: bool,
     /// `weather.poll_interval_minutes`.
@@ -828,6 +880,8 @@ pub struct ConfigDebugView<'config> {
     pub weather_notify_snow: bool,
     /// `weather.notify_fog`.
     pub weather_notify_fog: bool,
+    /// `weather.quiet_hours`.
+    pub weather_quiet_hours: Option<QuietHoursConfig>,
 }
 
 impl Config {
@@ -847,6 +901,7 @@ impl Config {
             theme_night_accent: &self.theme.night.calendar_accent,
             theme_night_content: &self.theme.night.content,
             scheduled_notifications_count: self.scheduled_notifications.len(),
+            scheduled_notifications_quiet_hours: self.scheduled_notifications_quiet_hours,
             weather_enabled: self.weather.enabled,
             weather_poll_interval_minutes: self.weather.poll_interval_minutes,
             weather_overlay_horizon_minutes: self.weather.overlay_horizon_minutes,
@@ -870,6 +925,7 @@ impl Config {
             weather_notify_strong_gusts: self.weather.notify_strong_gusts,
             weather_notify_snow: self.weather.notify_snow,
             weather_notify_fog: self.weather.notify_fog,
+            weather_quiet_hours: self.weather.quiet_hours,
         }
     }
 }
