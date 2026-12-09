@@ -140,9 +140,9 @@ impl ScheduledNotifier {
         }
     }
 
-    /// The scheduled action for `entry`: build the notification at the time it fires, without its
-    /// melody within the quiet hours, and publish it to every connected device, logging each
-    /// failure.
+    /// The scheduled action for `entry`: format the message for the year it fires in and publish
+    /// it to every connected device, without its melody when the quiet hours hold at that
+    /// device's publish, logging each failure.
     fn action(
         &self,
         entry: &Arc<ScheduledNotificationConfig>,
@@ -156,18 +156,21 @@ impl ScheduledNotifier {
         let quiet_hours = self.quiet_hours.clone();
 
         move || {
-            let now = clock.now();
-            let year = now.to_zoned_datetime(zone.clone()).year();
-            let quiet = quiet_hours
-                .as_ref()
-                .is_some_and(|window| window.is_active(now));
-            let notification = Arc::new(build_notification(&entry, year, quiet));
+            let year = clock.now().to_zoned_datetime(zone.clone()).year();
             let entry = Arc::clone(&entry);
             let clients = connected_ids();
             let publish = Arc::clone(&publish);
+            let clock = Arc::clone(&clock);
+            let quiet_hours = quiet_hours.clone();
             Box::pin(async move {
                 for client_id in clients {
-                    let published = publish(client_id.clone(), Arc::clone(&notification)).await;
+                    // The quiet hours are read before each publish, as the weather controller
+                    // does: an earlier device's publish may end after the window opened.
+                    let quiet = quiet_hours
+                        .as_ref()
+                        .is_some_and(|window| window.is_active(clock.now()));
+                    let notification = Arc::new(build_notification(&entry, year, quiet));
+                    let published = publish(client_id.clone(), notification).await;
                     if let Err(error) = published {
                         warn!(
                             client_id,
