@@ -70,6 +70,7 @@ fn sample_weather() -> WeatherConfig {
         notify_snow: true,
         notify_fog: false,
         rtttl: String::new(),
+        quiet_hours: None,
     }
 }
 
@@ -122,6 +123,7 @@ fn debug_view_omits_the_password() {
             },
         },
         scheduled_notifications: vec![notification("one"), notification("two")],
+        scheduled_notifications_quiet_hours: None,
         weather: sample_weather(),
         log_format: LogFormat::Text,
     };
@@ -647,6 +649,68 @@ fn yaml_reads_like_yaml_v3() {
         assert!(
             parse(&with_minimal(refused)).is_err(),
             "{refused:?} accepted"
+        );
+    }
+}
+
+/// Quiet hours are optional, each feature has its own, and both times must be HH:MM.
+#[test]
+fn quiet_hours() {
+    let unset = parse_ok(MINIMAL_VALID);
+    assert_eq!(unset.weather.quiet_hours, None);
+    assert_eq!(unset.scheduled_notifications_quiet_hours, None);
+
+    let text = with_minimal(concat!(
+        "weather:\n",
+        "  quiet_hours:\n",
+        "    start: \"23:00\"\n",
+        "    end: \"8:00\"\n",
+        "scheduled_notifications_quiet_hours:\n",
+        "  start: \"22:30\"\n",
+        "  end: \"07:00\"\n",
+    ));
+    let config = parse_ok(&text);
+    assert_eq!(
+        config.weather.quiet_hours,
+        Some(QuietHoursConfig {
+            start: TimeOfDay::new(23, 0).expect("time"),
+            end: TimeOfDay::new(8, 0).expect("time"),
+        })
+    );
+    assert_eq!(
+        config.scheduled_notifications_quiet_hours,
+        Some(QuietHoursConfig {
+            start: TimeOfDay::new(22, 30).expect("time"),
+            end: TimeOfDay::new(7, 0).expect("time"),
+        })
+    );
+
+    let rejected = [
+        (
+            "weather:\n  quiet_hours:\n    start: \"23:00\"\n",
+            "weather.quiet_hours",
+            "end",
+        ),
+        (
+            "weather:\n  quiet_hours:\n    start: \"25:00\"\n    end: \"08:00\"\n",
+            "weather.quiet_hours",
+            "start",
+        ),
+        (
+            "scheduled_notifications_quiet_hours:\n  start: \"23:00\"\n  end: \"8\"\n",
+            "scheduled_notifications_quiet_hours",
+            "end",
+        ),
+    ];
+    for (extra, expected_key, expected_field) in rejected {
+        let error = parse(&with_minimal(extra)).expect_err(extra);
+        assert!(
+            matches!(
+                error,
+                ConfigError::InvalidQuietHours { key, field, .. }
+                    if key == expected_key && field == expected_field
+            ),
+            "{extra}: {error}"
         );
     }
 }

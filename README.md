@@ -278,6 +278,17 @@ yearly `02-29` fires on February 28 outside leap years. On a daylight-saving cha
 does not exist fires shifted forward by the gap (02:30 becomes 03:30), and a time that happens
 twice fires once, the first time.
 
+To show them without their `rtttl` melody at night, set quiet hours: HH:MM in the configured
+timezone (the system's when `timezone` is unset). The window may span midnight, and an end equal
+to the start mutes the whole day. They apply only to scheduled notifications: weather
+notifications have their own, `weather.quiet_hours`, read the same way.
+
+```yaml
+scheduled_notifications_quiet_hours:
+  start: "23:00"
+  end: "08:00"
+```
+
 ### Weather
 
 Polls Open-Meteo every `poll_interval_minutes`. No API key required.
@@ -302,6 +313,10 @@ weather:
   # notify_strong_gusts: true
   # notify_snow: true
   # notify_fog: false      # disabled by default (higher noise)
+  # rtttl: "notify:d=32,o=1,b=90:c,b"   # melody with each warning (empty = silent)
+  # quiet_hours:           # warnings play no melody in this window (may span midnight)
+  #   start: "23:00"
+  #   end: "08:00"
 ```
 
 An omitted threshold takes its default; any value given, `0` included, is used as is.

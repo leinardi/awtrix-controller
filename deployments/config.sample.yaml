@@ -111,6 +111,14 @@ scheduled_notifications:
 #     repeat: daily
 #     time: "07:00"
 
+# Quiet hours for scheduled notifications (optional): within this window they are
+# shown without their rtttl melody. HH:MM in the configured timezone; the window
+# may span midnight, and an end equal to the start mutes the whole day. Weather
+# notifications have their own, weather.quiet_hours.
+# scheduled_notifications_quiet_hours:
+#   start: "23:00"
+#   end: "08:00"
+
 # ---------------------------------------------------------------------------
 # Weather overlays and warning notifications (optional)
 # Requires location to be set. Uses Open-Meteo (free, no API key needed).
@@ -158,3 +166,10 @@ weather:
 
   # Notification sound (RTTTL format, empty = silent)
   # rtttl: "notify:d=32,o=1,b=90:c,b"
+
+  # Quiet hours: within this window weather notifications are shown without
+  # the rtttl melody. HH:MM in the configured timezone; may span midnight
+  # (an end equal to the start mutes the whole day).
+  # quiet_hours:
+  #   start: "23:00"
+  #   end: "08:00"

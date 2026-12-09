@@ -60,6 +60,7 @@ fn config() -> WeatherConfig {
         notify_snow: true,
         notify_fog: true,
         rtttl: String::new(),
+        quiet_hours: None,
     }
 }
 

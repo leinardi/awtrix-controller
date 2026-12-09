@@ -55,7 +55,7 @@ pub const MAX_WINDOW_SEARCH_DAYS: usize = 8;
 pub type OnActiveChange =
     Arc<dyn Fn(bool) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
-/// The energy-saving window in a time zone: for each local date `D`, from the start time on `D`
+/// A daily window in a time zone (the energy-saving window, the quiet hours): for each local date `D`, from the start time on `D`
 /// to the end time on `D`, or on `D + 1` when the end is not after the start (a window that spans
 /// midnight). Both are resolved with [`resolve_local`].
 #[derive(Clone, Debug)]

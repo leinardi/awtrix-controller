@@ -99,6 +99,17 @@ fn started(
     now: Timestamp,
     clients: &[&str],
 ) -> (Scheduler, mpsc::UnboundedReceiver<Published>) {
+    started_with_quiet_hours(entries, None, zone, now, clients)
+}
+
+/// [`started`], silent within `quiet_hours`.
+fn started_with_quiet_hours(
+    entries: Vec<ScheduledNotificationConfig>,
+    quiet_hours: Option<QuietHoursConfig>,
+    zone: TimeZone,
+    now: Timestamp,
+    clients: &[&str],
+) -> (Scheduler, mpsc::UnboundedReceiver<Published>) {
     let clock = TokioClock::new(now);
     let scheduler = Scheduler::new(Arc::new(clock), &CancellationToken::new());
     let (sender, received) = mpsc::unbounded_channel();
@@ -115,7 +126,7 @@ fn started(
     let clients: Vec<String> = clients.iter().map(|&client| client.to_owned()).collect();
     let connected_ids: ConnectedIds = Arc::new(move || clients.clone());
 
-    let notifier = ScheduledNotifier::new(entries, zone, Arc::new(clock), publish);
+    let notifier = ScheduledNotifier::new(entries, quiet_hours, zone, Arc::new(clock), publish);
     notifier.start(&scheduler, &connected_ids);
     (scheduler, received)
 }
@@ -196,6 +207,54 @@ async fn disabled_entry_never_fires() {
     assert!(
         !matches!(waited, Ok(Some(_))),
         "a disabled entry published {waited:?}"
+    );
+    scheduler.stop().await;
+}
+
+/// Within the quiet hours a notification is shown without its melody; outside them it keeps it.
+/// The window spans midnight in the configured zone.
+#[tokio::test(start_paused = true)]
+async fn quiet_hours_silence_the_melody() {
+    let melody = "beep:d=4,o=5,b=100:c";
+    let at = |name: &str, time: &str| ScheduledNotificationConfig {
+        time: time.to_owned(),
+        rtttl: melody.to_owned(),
+        ..entry(name, name, Repeat::Daily)
+    };
+    let quiet_hours = QuietHoursConfig {
+        start: "23:00".parse().expect("start"),
+        end: "08:00".parse().expect("end"),
+    };
+    // 11:00 in Berlin.
+    let now = instant("2025-01-15T10:00:00Z");
+    let (scheduler, mut published) = started_with_quiet_hours(
+        vec![
+            at("Noon", "12:00"),
+            at("Late", "23:30"),
+            at("Early", "07:59"),
+        ],
+        Some(quiet_hours),
+        zone("Europe/Berlin"),
+        now,
+        &["device1"],
+    );
+
+    let mut melodies = Vec::new();
+    for _ in 0..4 {
+        let (_, notification, _) = published.recv().await.expect("published");
+        let Some(name) = text(&notification) else {
+            panic!("no text");
+        };
+        melodies.push((name.clone(), notification.rtttl.clone()));
+    }
+    assert_eq!(
+        melodies,
+        [
+            (plain("Noon"), melody.to_owned()),
+            (plain("Late"), String::new()),
+            (plain("Early"), String::new()),
+            (plain("Noon"), melody.to_owned()),
+        ]
     );
     scheduler.stop().await;
 }
