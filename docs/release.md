@@ -516,3 +516,5 @@ Only merge commits are enabled on this repository; squash and rebase merging are
 commit in a pull request therefore lands on `main` as it is, and the pull-request title never
 becomes a commit subject, which is why there is no title check. If squash merging is ever enabled,
 the title becomes the commit subject, and a pull-request title check has to be added to CI first.
+
+<!-- throwaway: checks the docs-only skip -->
