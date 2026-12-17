@@ -46,6 +46,8 @@ const CODE_JOBS: [&str; 2] = ["rust", "image"];
 const JOB_IF: &str = "github.event_name != 'pull_request' || needs.changes.outputs.code != 'false'";
 /// The aggregator's condition: it runs, and decides, when a needed job failed or was skipped.
 const RESULT_IF: &str = "always()";
+/// The audit's condition: skipped only on an explicit false.
+const AUDIT_IF: &str = "needs.changes.outputs.deps != 'false'";
 /// How the changes job runs the decision.
 const CHANGES_RUN: &str = r#"scripts/ci-changes.sh "${GITHUB_EVENT_NAME}" "${GITHUB_OUTPUT}""#;
 
@@ -195,9 +197,9 @@ fn a_pull_request_skips_only_what_it_cannot_affect() {
     }
 }
 
-/// A push or a dispatch skips neither rust nor image, without reading git.
+/// A push or a dispatch checks everything but the advisories, without reading git.
 #[test]
-fn a_push_skips_no_code_job() {
+fn a_push_checks_everything_but_the_advisories() {
     let scratch = ScratchRepo::new();
     for event in ["push", "workflow_dispatch"] {
         std::fs::write(scratch.path().join(OUTPUT), "").unwrap_or_else(|error| panic!("{error}"));
@@ -271,12 +273,13 @@ fn isolated(program: &Path, directory: &Path) -> Command {
 // --- scripts/ci-result.sh ----------------------------------------------------------------------
 
 /// The jobs ci-result needs.
-const NEEDED: [&str; 5] = [
+const NEEDED: [&str; 6] = [
     "changes",
     "pre-commit-all",
     "conventional-commits",
     "rust",
     "image",
+    "audit",
 ];
 
 /// The needs context of a run with these `jobs`: every one successful, but those in `results`.
@@ -298,13 +301,15 @@ fn needs(results: &[(&str, &str)]) -> String {
     needs_of(&NEEDED, results)
 }
 
-/// Whether ci-result passes a run of `event` with these `needs` and the changes job's `code`.
-fn result(needs: &str, event: &str, code: &str) -> bool {
+/// Whether ci-result passes a run of `event` with these `needs` and the changes job's `code`
+/// and `deps`.
+fn result(needs: &str, event: &str, code: &str, deps: &str) -> bool {
     let root = meta::repo().root().to_path_buf();
     isolated(&script(RESULT_SCRIPT), &root)
         .env("NEEDS", needs)
         .env("EVENT", event)
         .env("CODE", code)
+        .env("DEPS", deps)
         .output()
         .unwrap_or_else(|error| panic!("run {RESULT_SCRIPT}: {error}"))
         .status
@@ -401,8 +406,34 @@ fn ci_result_allows_only_the_skips_that_were_asked_for() {
         ),
     ];
     for (name, needs, event, code, passes) in cases {
-        assert_eq!(result(&needs, event, code), passes, "{name}");
+        assert_eq!(result(&needs, event, code, "true"), passes, "{name}");
     }
+}
+
+/// The audit skips only on an explicit, lowercase deps=false, on any event.
+#[test]
+fn ci_result_allows_the_audit_skip_only_on_deps_false() {
+    let skipped = needs(&[("audit", "skipped")]);
+    let cases = [
+        ("a push", "push", "false", true),
+        (
+            "a pull request with no dependency input",
+            "pull_request",
+            "false",
+            true,
+        ),
+        ("deps=true", "pull_request", "true", false),
+        ("no decision", "pull_request", "", false),
+        ("FALSE", "push", "FALSE", false),
+    ];
+    for (name, event, deps, passes) in cases {
+        assert_eq!(result(&skipped, event, "true", deps), passes, "{name}");
+    }
+    let failed = needs(&[("audit", "failure")]);
+    assert!(
+        !result(&failed, "pull_request", "true", "true"),
+        "a failed audit"
+    );
 }
 
 /// Needs that do not hold a result for exactly the expected jobs fail, on inputs that would
@@ -417,7 +448,7 @@ fn ci_result_refuses_needs_that_are_not_the_expected_jobs() {
             ("push", "true"),
         ] {
             assert!(
-                !result(&needs_of(&rest, &[]), event, code),
+                !result(&needs_of(&rest, &[]), event, code, "false"),
                 "{dropped} missing on a {event} with code={code}"
             );
         }
@@ -435,7 +466,7 @@ fn ci_result_refuses_needs_that_are_not_the_expected_jobs() {
         ("needs that are no object", "[]".to_owned()),
         ("needs that are no JSON", "{".to_owned()),
     ] {
-        assert!(!result(&needs, "pull_request", "true"), "{name}");
+        assert!(!result(&needs, "pull_request", "true", "true"), "{name}");
     }
 }
 
@@ -515,6 +546,7 @@ fn wiring_problems(ci_text: &str) -> Vec<Problem> {
             }
         }
     }
+    problems.extend(cargo_deny_problems(&ci));
     for name in CODE_JOBS {
         let Some(gated) = job(&ci, name) else {
             problems.push(Problem::at(CI_WORKFLOW, format!("has no {name} job")));
@@ -540,6 +572,56 @@ fn wiring_problems(ci_text: &str) -> Vec<Problem> {
     problems.extend(expected_job_problems(&ci));
 
     problems.extend(writer_problems(&ci));
+    problems
+}
+
+/// cargo-deny's two halves: the rust job's offline checks, and the audit job's advisories.
+fn cargo_deny_problems(ci: &Value) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let job = |document: &Value, name: &str| {
+        document
+            .get("jobs")
+            .and_then(|jobs| jobs.get(name))
+            .cloned()
+    };
+    match job(ci, "audit") {
+        None => problems.push(Problem::at(CI_WORKFLOW, "has no audit job")),
+        Some(audit) => {
+            if text(audit.get("needs")) != "changes" || text(audit.get("if")) != AUDIT_IF {
+                problems.push(Problem::at(
+                    CI_WORKFLOW,
+                    format!("audit does not need changes with if: {AUDIT_IF}"),
+                ));
+            }
+            if !steps(&audit)
+                .iter()
+                .any(|step| text(step.get("run")) == "make rust-deny")
+            {
+                problems.push(Problem::at(
+                    CI_WORKFLOW,
+                    "audit does not run make rust-deny",
+                ));
+            }
+        }
+    }
+    // The rust job runs every cargo-deny check but the advisories: pre-commit-all skips the hook, and
+    // an advisory must not fail a change that touched no dependency.
+    let runs: Vec<String> = job(ci, "rust")
+        .map(|rust| {
+            steps(&rust)
+                .iter()
+                .map(|step| text(step.get("run")))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !runs.iter().any(|run| run == "make rust-deny-offline")
+        || runs.iter().any(|run| run == "make rust-deny")
+    {
+        problems.push(Problem::at(
+            CI_WORKFLOW,
+            "rust does not run make rust-deny-offline, and only that, of cargo-deny",
+        ));
+    }
     problems
 }
 
@@ -588,6 +670,7 @@ fn result_job_problems(ci: &Value) -> Vec<Problem> {
                 ("NEEDS", "${{ toJSON(needs) }}"),
                 ("CODE", "${{ needs.changes.outputs.code }}"),
                 ("EVENT", "${{ github.event_name }}"),
+                ("DEPS", "${{ needs.changes.outputs.deps }}"),
             ] {
                 if text(env.and_then(|vars| vars.get(name))) != expected {
                     problems.push(Problem::at(
@@ -609,7 +692,7 @@ fn expected_job_problems(ci: &Value) -> Vec<Problem> {
         .get("ci-result")
         .map(|job| job.needs.iter().map(String::as_str).collect())
         .unwrap_or_default();
-    if result(&needs_of(&needed, &[]), "push", "true") {
+    if result(&needs_of(&needed, &[]), "push", "true", "true") {
         return Vec::new();
     }
     vec![Problem::at(
@@ -665,7 +748,30 @@ fn without_result_checkout(ci: &str) -> String {
 #[test]
 fn the_wiring_controls_fail() {
     let ci = meta::repo().read(CI_WORKFLOW);
-    let cases: [(&str, String); 15] = [
+    let cases: [(&str, String); 20] = [
+        (
+            "a rust job that runs the advisories",
+            ci.replace("        run: make rust-deny-offline\n", "        run: make rust-deny\n"),
+        ),
+        (
+            "a rust job without cargo-deny",
+            ci.replace("        run: make rust-deny-offline\n", "        run: \"true\"\n"),
+        ),
+        (
+            "an audit that runs no advisories",
+            ci.replace(
+                "        run: make rust-deny\n",
+                "        run: make rust-deny-offline\n",
+            ),
+        ),
+        (
+            "an audit condition that skips on no decision",
+            ci.replace(AUDIT_IF, "needs.changes.outputs.deps == 'true'"),
+        ),
+        (
+            "ci-result without DEPS",
+            ci.replace("          DEPS: ${{ needs.changes.outputs.deps }}\n", ""),
+        ),
         (
             "a changes job that does not run the decision",
             ci.replacen(CHANGES_RUN, "true", 1),

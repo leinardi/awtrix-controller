@@ -27,22 +27,25 @@
 #   NEEDS  the needs context as JSON (toJSON(needs)): each job's result
 #   EVENT  the event that started the run
 #   CODE   the changes job's code output: true, false, or empty when it gave none
+#   DEPS   the changes job's deps output, likewise
 #
 # NEEDS must hold a result for exactly the jobs of EXPECTED: a job dropped from ci-result's needs
 # would otherwise fail without failing the one required check. Every one of them must succeed, except
-# two skips, each allowed only when it was asked for: conventional-commits off a pull request (it
-# runs on pull requests only), and rust and image on a pull request whose changes job decided,
-# exactly code=false, that they cannot be affected. An empty or any other value (FALSE, a changes
-# job that failed) allows no skip, and jq compares case-sensitively.
+# three skips, each allowed only when it was asked for: conventional-commits off a pull request (it
+# runs on pull requests only), rust and image on a pull request whose changes job decided, exactly
+# code=false, that they cannot be affected, and audit wherever the changes job decided exactly
+# deps=false (a push, or a pull request that changes no dependency input). An empty or any other
+# value (FALSE, a changes job that failed) allows no skip, and jq compares case-sensitively.
 
 set -euo pipefail
 
 # Every job ci-result needs. A new gate joins this list and ci-result's needs together.
-EXPECTED=(changes pre-commit-all conventional-commits rust image)
+EXPECTED=(changes pre-commit-all conventional-commits rust image audit)
 
 : "${NEEDS:?NEEDS is not set}"
 : "${EVENT:?EVENT is not set}"
 CODE=${CODE-}
+DEPS=${DEPS-}
 
 if ! jq -e 'type == "object" and all(.[]; type == "object")' >/dev/null <<<"${NEEDS}"; then
   echo "::error::NEEDS is not an object of job results."
@@ -62,7 +65,7 @@ if [[ -n "${wrong}" ]]; then
   exit 1
 fi
 
-failed="$(jq -r --arg event "${EVENT}" --arg code "${CODE}" '
+failed="$(jq -r --arg event "${EVENT}" --arg code "${CODE}" --arg deps "${DEPS}" '
   to_entries[]
   | select(.value.result != "success")
   | select(
@@ -71,6 +74,7 @@ failed="$(jq -r --arg event "${EVENT}" --arg code "${CODE}" '
         and (
           ($event != "pull_request" and .key == "conventional-commits")
           or ($event == "pull_request" and $code == "false" and (.key | IN("rust", "image")))
+          or ($deps == "false" and .key == "audit")
         )
       ) | not
     )

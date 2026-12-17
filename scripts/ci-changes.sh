@@ -33,8 +33,8 @@
 # code=false: every changed path is documentation, which no build, test or image job reads.
 # deps=true: a pull request changed an input of make rust-deny (the dependency graph, cargo-deny's
 #   configuration, the make targets and their arguments, the make-common bootstrap that fetches
-#   them, the toolchain that resolves the graph) or a path this script does not know; any other run
-#   decides deps=false.
+#   them, the toolchain that resolves the graph) or a path this script does not know, so the audit
+#   job runs the advisories; any other run decides deps=false.
 #
 # The paths are those of the commit the run checked out: on a pull_request run, the merge commit
 # GitHub made (GITHUB_SHA, fixed for the run and its re-runs) against its first parent, the base,
@@ -71,10 +71,11 @@ fall_back() {
   exit 0
 }
 
-# Off a pull request rust and image always run: the release gates on the push run of the exact
-# commit it releases. deps is a pull request's question only.
+# Off a pull request every job runs but the advisory audit: a push to main is checked whole for the
+# release, which runs its own audit, and the weekly scan audits main; a newly published advisory
+# must not turn main's CI red and block require-ci-green.
 if [[ "${event}" != pull_request ]]; then
-  echo "A ${event} run skips no check for its changed paths."
+  echo "A ${event} run checks everything but the advisories."
   decide true false
   exit 0
 fi
@@ -101,7 +102,7 @@ while IFS= read -r -d '' path; do
   esac
   # The inputs of make rust-deny first (a member's Cargo.toml before its directory, the bootstrap
   # before scripts/, ci.yaml before .github/); then the paths known to be no input of it; and
-  # anything else, a path this script does not know, decides deps=true too.
+  # anything else, a path this script does not know, runs the audit too.
   case "${path}" in
   Cargo.lock | Cargo.toml | */Cargo.toml | deny.toml | Makefile | .mk/* | .cargo/* | rust-toolchain.toml | \
     scripts/bootstrap-mk-common.sh | .github/workflows/ci.yaml)
@@ -109,7 +110,7 @@ while IFS= read -r -d '' path; do
     ;;
   docs/* | *.md | .agents/* | .serena/* | LICENSE | .coderabbit.yaml) ;;
   src/* | tests/* | meta/* | scripts/* | deployments/* | .github/* | .claude/* | .idea/*) ;;
-  .pre-commit-config.yaml | clippy.toml | rustfmt.toml | droast.toml | .trivyignore.yaml | .dclintrc) ;;
+  .pre-commit-config.yaml | clippy.toml | rustfmt.toml | droast.toml | .trivyignore.yaml | .dclintrc | .dockerignore) ;;
   .editorconfig | .gitattributes | .gitignore | .markdownlint-cli2.yaml | .prettierignore | .prettierrc.json) ;;
   .yamllint.yaml | checkmake.ini) ;;
   *) deps=true ;;
