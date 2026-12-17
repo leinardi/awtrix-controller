@@ -9,7 +9,7 @@ every row. Most common:
 - Dockerfile/droast.toml/.dockerignore: `cargo test --locked -p meta --test dockerfiles --test
   toolchain`, `make docker-build`.
 - `.github/**`: `pre-commit run actionlint --all-files`, `cargo test --locked -p meta --test
-  toolchain --test dockerfiles`.
+  toolchain --test dockerfiles --test ci_gates`.
 - `meta/**`: `cargo test --locked -p meta`.
 - `**/*.md`: `pre-commit run lychee --all-files`; prose wraps at 100 columns.
 - New file: MIT license header with the year of first commit (`scripts/check-license-headers.sh`).

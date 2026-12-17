@@ -237,7 +237,7 @@ being released:
   every week.
 - **The packaging was tested on that commit.** `ci-result` needs the `image` job, which runs on
   every push and every pull request that changes more than documentation (the `changes` job,
-  `scripts/ci-changes.sh`; a push never skips it). It builds the static binaries with
+  `.github/ci-changes.rules`; a push never skips it). It builds the static binaries with
   `make rust-release-binaries`, the release's own make target, then the `prebuilt` image target
   from them for both platforms:
   - **linux/amd64, the full suite** (`scripts/image-test.sh --tier full`): the image is the
@@ -448,10 +448,11 @@ reviewdog jobs in `ci.yaml` add `pull-requests: write` to post their review.
 
 **Caches.** The release's Rust build cache is its own (`prefix-key: release`), restored and saved
 only by this workflow, which runs on `main` only; CI's (`shared-key: ci`) is saved only on `main`,
-so no pull request can seed a cache the release reads. A cache only speeds the build: the binaries
-come from `Cargo.lock` and the remapped, pinned toolchain either way, and a recovery checks them by
-sha256 against what was published. No image build uses a layer cache. The pre-commit cache is
-written only by the warm-up workflow, on `main`.
+so no pull request can seed a cache the release reads; the `image` job saves its own (`ci-static`)
+on `main` only, too. A cache only speeds the build: the binaries come from `Cargo.lock` and the
+remapped, pinned toolchain either way, and a recovery checks them by sha256 against what was
+published. No image build uses a layer cache. The pre-commit cache is written only by the warm-up
+workflow, on `main`.
 
 ## One-time setup
 
@@ -482,9 +483,10 @@ protection rules.
 A failing CI job does not block a merge on its own: the default-branch ruleset needs a
 `required_status_checks` rule for that. The rulesets are managed as code in
 [gh-leinardi-iac](https://github.com/leinardi/gh-leinardi-iac), so add checks there, not with
-`gh api`. `ci-result` is the one check to require: it needs `pre-commit-all`, `conventional-commits`,
-`changes`, `rust`, `image` and `audit`, runs always, and fails unless each one is there and
-succeeded (`scripts/ci-result.sh`). Three skips pass, each only when it was asked for:
+`gh api`. `ci-result` is the one check to require: it needs `pre-commit-all`,
+`conventional-commits`, `changes`, `rust`, `image` and `audit`, runs always, and fails unless each
+one is there and succeeded (gh-composite-actions' `ci-result`, which is also given the list of jobs
+to expect). Three skips pass, each only when it was asked for:
 
 - `conventional-commits` off pull requests;
 - `rust` and `image` on a pull request whose `changes` job decided, exactly `code=false`, that it
@@ -492,9 +494,10 @@ succeeded (`scripts/ci-result.sh`). Three skips pass, each only when it was aske
 - `audit` wherever `changes` decided exactly `deps=false`: a push, or a pull request that changes no
   input of `make rust-deny`.
 
-The workflow uses no path filter, so the check reports on every pull request. The decision comes from
-the merge commit the run checked out and fails closed (`scripts/ci-changes.sh`,
-`meta/tests/ci_gates.rs`). The reviewdog jobs only annotate pull requests.
+The workflow uses no path filter, so the check reports on every pull request. The decision comes
+from the merge commit the run checked out and fails closed (gh-composite-actions' `ci-changes` with
+`.github/ci-changes.rules`; `meta/tests/ci_gates.rs`). The reviewdog jobs only annotate pull
+requests.
 
 The release does not depend on the rule: it reads `ci-result` of the commit's push run itself
 (`require-ci-green`).

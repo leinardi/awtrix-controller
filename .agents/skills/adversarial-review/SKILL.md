@@ -192,13 +192,14 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
   it before the first step that publishes: a publishing step moved above that wait, or the wait made
   conditional, is a finding. Trivy exceptions live only in `.trivyignore.yaml`, with a statement and
   an `expired_at`.
-- Only `scripts/ci-changes.sh` decides that a CI job may skip (`ci.yaml`'s `changes` job), from
-  the merge commit the run checked out, and it fails closed: an unknown path, a diff it cannot
-  establish, or a missing or malformed decision runs everything. `scripts/ci-result.sh` accepts a
-  skip only on an explicit, lowercase `false`, and only with a result for every expected job. A
-  push skips nothing but the advisory `audit`, which the release's own `audit` job runs. A skip
-  decided anywhere else, a condition that skips on a missing decision, or a path on the
-  documentation list that code, tests or the image read, is a finding.
+- Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes`
+  job), from the merge commit the run checked out and the base's `.github/ci-changes.rules`, and it
+  fails closed: a path no rule matches, a diff it cannot establish, or a missing or malformed
+  decision runs everything. Its `ci-result` accepts a skip only on an explicit, lowercase `false`,
+  and only with a result for every expected job. A push skips nothing but the advisory `audit`,
+  which the release's own `audit` job runs. A skip decided anywhere else, a condition that skips on
+  a missing decision, or a path under a `none` rule that code, tests or the image read, is a
+  finding.
 - Every workflow starts at `permissions: contents: read`; actions are pinned to a full commit
   SHA.
 - **Commit type matches whether it ships.** `svu` derives the release from the Conventional
