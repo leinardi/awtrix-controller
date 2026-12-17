@@ -297,6 +297,16 @@ to the paths or purls it was found in, with a statement saying why and an expiry
 enforces. When an entry expires, bump what carries the fix if it is out, otherwise extend the date
 with a fresh reason.
 
+The [scheduled scan](#scheduled-scan) does the routine part. Once an entry expires within ten days,
+its `ignorefile` job (gh-composite-actions' `trivyignore-refresh`, weekly, on `main` only) scans
+both platform images of `:latest` and of the Dockerfile's base (`dhi.io/static`, its tag resolved
+to a digest) with the latest Trivy, without the ignore file. It then opens a pull request that drops
+the entries no image needs any more and extends the rest by 30 days; it never adds an entry or
+narrows one's paths or purls. Review it (a statement may name an outdated version) and merge it.
+The pull request also lists the findings the refreshed file leaves uncovered. It is opened with a
+GitHub App token ([One-time setup](#one-time-setup)), since one opened with `GITHUB_TOKEN` starts no
+`pull_request` workflow and `ci-result` would never report on it.
+
 The binary is not built with `cargo auditable`, so Trivy cannot see its crates; cargo-deny, in the
 `audit` job, the weekly scan and CI's `audit` job on a pull request that changes a dependency input,
 is the check for them.
@@ -421,7 +431,8 @@ the `linux/amd64` and `linux/arm64` images by their own digests with the release
 (`trivy-gate`, the latest Trivy, the same ignore file), and runs `make rust-deny` over `main`'s
 dependencies. Any finding fails the run. The published image is immutable, so the fix is a new
 release (for a base finding, on the base tag's newer rebuild), or a reviewed entry in the ignore
-file.
+file. On `main` only, the `ignorefile` job keeps those entries from lapsing
+([The scan gate](#the-scan-gate)).
 
 ## What the workflows trust
 
@@ -460,7 +471,9 @@ the top; only the release job adds `contents: write`, `packages: write`, `id-tok
 `attestations: write` and `actions: read` (to read the `audit` job), in the `release` environment,
 and no build runs there: the `build` job compiles the binaries with `contents: read` alone.
 `ci-green` adds `actions: read`, and the
-reviewdog jobs in `ci.yaml` add `pull-requests: write` to post their review.
+reviewdog jobs in `ci.yaml` add `pull-requests: write` to post their review. The scheduled scan's
+`ignorefile` job writes through a GitHub App installation token instead, with contents and pull
+requests write, to push its branch and open its pull request.
 
 **Caches.** The release's Rust build cache is its own (`prefix-key: release`), restored and saved
 only by its `build` job, which runs on `main` only; CI's (`shared-key: ci`) is saved only on `main`,
@@ -492,13 +505,18 @@ protection rules.
    - the **release** job: an Actions secret, best **on the environment**
      (`gh secret set DHI_TOKEN --env release`), so only a job that passed the environment's rules
      reads it;
-   - CI's **`image` job**, which runs on pull requests and pushes outside the environment: a
-     repository Actions secret (`gh secret set DHI_TOKEN`);
+   - CI's **`image` job**, which runs on pull requests and pushes outside the environment, and the
+     scheduled scan's `ignorefile` job: a repository Actions secret (`gh secret set DHI_TOKEN`);
    - **Dependabot**, which does not see Actions secrets: both to update the base (the `dhi`
      registry in [`.github/dependabot.yml`](../.github/dependabot.yml)) and for CI's `image` job on
      its pull requests (`gh secret set DHI_TOKEN -a dependabot`).
 
    The `DHI_USERNAME` variable is no longer read.
+3. **The pull request token.** The scheduled scan's `ignorefile` job opens its pull requests as a
+   GitHub App, so that CI runs on them. Install the App on this repository with contents and pull
+   requests write, and name it with the repository variable `TRIVYIGNORE_APP_CLIENT_ID` (its client
+   ID) and the repository secret `TRIVYIGNORE_APP_PRIVATE_KEY` (a private key of the App). Until
+   both are set, the job fails on every run.
 
 ### Required checks
 

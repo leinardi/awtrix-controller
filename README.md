@@ -434,7 +434,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the prerequisites and the full list.
   cosign signature, and the GitHub release with the attested binaries and their checksums. See
   [docs/release.md](docs/release.md).
 - **Scheduled scan** (`.github/workflows/scheduled-scan.yaml`): the latest image and the Rust
-  dependencies, every week.
+  dependencies, every week, and a pull request that refreshes the Trivy exceptions about to expire.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute, and [SECURITY.md](SECURITY.md) to report a
 vulnerability.
