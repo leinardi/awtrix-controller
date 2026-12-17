@@ -130,7 +130,7 @@ feature for `Capture` and `set_default`) are the root package's; `repo-meta` and
 tag (`tag`) in the root `Cargo.toml`'s `[workspace.dependencies]`, with `version` the tag's
 `<major>.<minor>`. Each member opts in with `workspace = true`, plus its own features.
 
-The current pin is `v4.0.0`. <!-- rust-pin-current -->
+The current pin is `v4.1.0`. <!-- rust-pin-current -->
 
 - **A behaviour difference is a parameter of the shared crate**, passed from here, never a fork of
   its code into this repository. A fix to shared code lands in rust-common first, then reaches here

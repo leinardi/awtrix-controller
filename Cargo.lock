@@ -388,8 +388,8 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "clock"
-version = "4.0.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.0.0#41a21ea4fb9402b730ce3d8e9c989bf97c21d9c5"
+version = "4.1.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v4.1.0#c9ea10a26e43dacf9b4ae2f55c1b926645825bfc"
 dependencies = [
  "jiff",
  "tokio",
@@ -2051,8 +2051,8 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "repo-meta"
-version = "4.0.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.0.0#41a21ea4fb9402b730ce3d8e9c989bf97c21d9c5"
+version = "4.1.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v4.1.0#c9ea10a26e43dacf9b4ae2f55c1b926645825bfc"
 dependencies = [
  "regex",
  "serde-saphyr",
@@ -2496,8 +2496,8 @@ dependencies = [
 
 [[package]]
 name = "service-kit"
-version = "4.0.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.0.0#41a21ea4fb9402b730ce3d8e9c989bf97c21d9c5"
+version = "4.1.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v4.1.0#c9ea10a26e43dacf9b4ae2f55c1b926645825bfc"
 dependencies = [
  "tokio",
 ]
@@ -2795,8 +2795,8 @@ dependencies = [
 
 [[package]]
 name = "testenv-core"
-version = "4.0.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.0.0#41a21ea4fb9402b730ce3d8e9c989bf97c21d9c5"
+version = "4.1.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v4.1.0#c9ea10a26e43dacf9b4ae2f55c1b926645825bfc"
 dependencies = [
  "jiff",
  "regex",
@@ -3120,8 +3120,8 @@ dependencies = [
 
 [[package]]
 name = "tracing-setup"
-version = "4.0.0"
-source = "git+https://github.com/leinardi/rust-common?tag=v4.0.0#41a21ea4fb9402b730ce3d8e9c989bf97c21d9c5"
+version = "4.1.0"
+source = "git+https://github.com/leinardi/rust-common?tag=v4.1.0#c9ea10a26e43dacf9b4ae2f55c1b926645825bfc"
 dependencies = [
  "serde_json",
  "tracing",
