@@ -88,10 +88,12 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
   its five stages and their tag-pinned bases), `workspace_lints.rs` (every member opts into the
   workspace lints), `rust_common_pins.rs` (the rust-common pins: one `vX.Y.Z` tag, each `version`
   its `<major>.<minor>`), `rust_common_boundary.rs` (one package per crate at rust-common's
-  boundary, taken through its re-export) and `ci_gates.rs` (which CI jobs a change may skip: the
-  rules in `.github/ci-changes.rules`, and the `ci.yaml` wiring that applies them). Most run
-  rust-common's `repo-meta` checks with this repository's parameters, beside the rules that are its
-  own. `meta/src/lib.rs` holds what they share: `repo()`, the repository under test.
+  boundary, taken through its re-export), `ci_gates.rs` (which CI jobs a change may skip: the rules
+  in `.github/ci-changes.rules`, and the `ci.yaml` wiring that applies them), and `release.rs` (the
+  release compiles its binaries in a job with no write access and publishes from one that builds
+  nothing; it runs the release's assembling step and needs `jq`). Most run rust-common's `repo-meta`
+  checks with this repository's parameters, beside the rules that are its own. `meta/src/lib.rs`
+  holds what they share: `repo()`, the repository under test.
 - `deployments/` — the Dockerfile (`dhi.io` bases pinned by tag, deliberately not by digest:
   dhi.io rebuilds its tags too often; the `# syntax` frontend by digest; two targets on one `base`
   stage: `runtime`, the default, whose build stage cross-compiles a static musl binary with
@@ -101,10 +103,10 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
   `ci-changes`.
 - `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
-  `release.yaml` (`guard`, `ci-green`, `audit`, `release`; [`docs/release.md`](docs/release.md)),
-  `scheduled-scan.yaml` and `pre-commit-warmup.yaml`. Shared steps come from
-  [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA.
-  `.trivyignore.yaml` holds the scans' accepted findings.
+  `release.yaml` (`guard`, `ci-green`, `audit`, `build`, `release`;
+  [`docs/release.md`](docs/release.md)), `scheduled-scan.yaml` and `pre-commit-warmup.yaml`. Shared
+  steps come from [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned
+  by SHA. `.trivyignore.yaml` holds the scans' accepted findings.
 - `droast.toml` — the Dockerfile Roast policy: the seven required OCI labels, strict labels, a
   required ShellCheck bridge.
 - `docs/release.md` — how a release is cut and recovered.
@@ -193,7 +195,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `.github/ci-changes.rules` | `cargo test --locked -p meta --test ci_gates`; keep the skip rule in [GitHub conventions](#github-conventions) and `docs/release.md#required-checks` true |
 | `scripts/check-license-headers.sh` | `pre-commit run check-license-headers --all-files` |
 | `scripts/hooks/rustfmt-on-edit.sh` | shellcheck (in `make check`); run it once by editing a `.rs` file in Claude Code |
-| `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test --locked -p meta --test toolchain --test dockerfiles --test ci_gates`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/release.md#what-ci-proves` true |
+| `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test --locked -p meta --test toolchain --test dockerfiles --test ci_gates --test release`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/release.md#what-ci-proves` true |
 | `.pre-commit-config.yaml`, `Makefile`, `.mk/**` | `make check`, `cargo test --locked -p meta --test toolchain`, `make help` |
 | `meta/**` | `cargo test --locked -p meta` |
 | `**/*.md` | `pre-commit run lychee --all-files` (offline links and fragments); prose wraps at 100 columns (markdownlint) |
@@ -286,20 +288,21 @@ Shared by every `leinardi/*` repository.
   warm-up's exact `python_version` (`ci_gates.rs`) and installs its pre-commit version. The Rust
   cache is `Swatinem/rust-cache` with `shared-key: ci`, saved on `main` only (the `image` job under
   `ci-static`; one writer each, and never a `key` beside `shared-key`, which the action ignores);
-  the release writes its own, `prefix-key: release`. No image build uses a layer cache: the prebuilt
-  target is the base plus one COPY.
+  the release's `build` job writes its own, `prefix-key: release`. No image build uses a layer
+  cache: the prebuilt target is the base plus one COPY.
 - **pre-commit** is pinned to the same version in CI, the warm-up and the
   `gha-pre-commit-reviewdog-actions` jobs (their `pre-commit-version` input).
 - **Release:** `release.yaml` is a `workflow_dispatch` with an optional `version` and a `dry_run`,
   built from gh-composite-actions (`release-version`, `require-ci-green`, `release-mode`,
   `toolchain-record`, `toolchain-recover`, `check-pinned-bases`, `trivy-gate`,
-  `binary-attestation-status`, `setup-zigbuild`, `setup-cargo-deny`). svu derives the version from
-  the commits only when none is given, and is installed only then, so a version entered by hand
-  releases even when GitHub's release downloads fail. Trivy is never pinned: `trivy-gate` installs
-  its latest release. A push to `main` that merges a Dependabot pull request releases a patch on its
-  own when only Dependabot's work is unreleased and one commit is a `fix(deps)`
-  (gh-reusable-workflows' `dependabot-release` with `ecosystems: docker cargo`); every other push
-  stops at that job.
+  `binary-attestation-status`, `setup-zigbuild`, `setup-cargo-deny`). Its `build` job compiles the
+  binaries with `contents: read` and no secret; the `release` job, the only one that can write,
+  takes them by sha256 and runs no cargo, zig or make. svu derives the version from the commits only
+  when none is given, and is installed only then, so a version entered by hand releases even when
+  GitHub's release downloads fail. Trivy is never pinned: `trivy-gate` installs its latest release.
+  A push to `main` that merges a Dependabot pull request releases a patch on its own when only
+  Dependabot's work is unreleased and one commit is a `fix(deps)` (gh-reusable-workflows'
+  `dependabot-release` with `ecosystems: docker cargo`); every other push stops at that job.
 - **Dependabot:** monthly, `cooldown: default-days: 7`, labels `dependencies` and `ci`, one group
   per ecosystem. The shipped ecosystems use `fix(deps)`: `cargo` (with `prefix-development:
   chore(deps)` and separate production and development groups) and `docker` (the runtime base's

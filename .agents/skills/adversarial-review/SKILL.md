@@ -182,16 +182,27 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
   unchecked download, is a finding; `meta/tests/dockerfiles.rs` and
   `check-pinned-bases` pin these. The `prebuilt` target must COPY the release asset unchanged, so
   the image binary stays byte-identical to it (`scripts/image-test.sh` checks the sha256).
-- `docs/release.md` is the release contract: the `guard` job refuses any ref but `main`; the
-  mode comes from fail-closed lookups (only "not found" reads as absent); the image is built
-  once, from the binaries the release built (or the published ones `release-mode` verified),
-  smoke-tested and scanned by digest, copied with `skopeo copy --all --preserve-digests`, attested
-  and signed before it is tagged `:<version>`. The release runs no test suite of its own: it gates on
-  CI of the exact commit (`require-ci-green`), so a change that weakens CI's `image` or `rust` job
-  weakens the release. The `audit` job runs alongside the build, and `require-job-success` waits for
-  it before the first step that publishes: a publishing step moved above that wait, or the wait made
-  conditional, is a finding. Trivy exceptions live only in `.trivyignore.yaml`, with a statement and
-  an `expired_at`.
+- `docs/release.md` is the release contract: the `guard` job refuses any ref but `main`; the mode
+  comes from fail-closed lookups (only "not found" reads as absent); the image is built once, from
+  the binaries the `build` job built (or the published ones `release-mode` verified), smoke-tested
+  and scanned by digest, copied with `skopeo copy --all --preserve-digests`, attested and signed
+  before it is tagged `:<version>`. The release runs no test suite of its own: it gates on CI of the
+  exact commit (`require-ci-green`), so a change that weakens CI's `image` or `rust` job weakens the
+  release. The `audit` job runs alongside the build, and `require-job-success` waits for it before
+  the last look at the remote's tags and the first step that publishes: a publishing step or the tag
+  gate moved above that wait, or the wait made conditional, is a finding. Trivy exceptions live only
+  in `.trivyignore.yaml`, with a statement and an `expired_at`.
+- The binaries are compiled only in the release's `build` job, with `contents: read`, no `release`
+  environment, no secret and no registry login, and a cache only that job writes. The `release` job
+  compiles nothing (no cargo, zig, npm or make, no image target but `prebuilt`) and restores no
+  Actions cache, since any job on `main` can write one: `setup-qemu-action` and
+  `setup-buildx-action` restore one unless `cache-image` and `cache-binary` are `false`. Anything
+  that gives the first access, or the second a build, is **critical** (`meta/tests/release.rs`).
+- The `release` job takes a built binary only from a `build` that succeeded, by the attempt that
+  built it and the sha256 it recorded, and only for a platform `release-mode` asks to rebuild: a
+  published binary wins. Its condition names no result of `build`, so a recovery that rebuilds
+  nothing survives a failed one. Every job after the skippable `dependabot` job writes out its
+  condition, since the implicit `success()` is false on a dispatch.
 - Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes`
   job), from the merge commit the run checked out and the base's `.github/ci-changes.rules`, and it
   fails closed: a path no rule matches, a diff it cannot establish, or a missing or malformed
