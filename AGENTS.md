@@ -110,9 +110,11 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
 - `droast.toml` — the Dockerfile Roast policy: the seven required OCI labels, strict labels, a
   required ShellCheck bridge.
 - `docs/release.md` — how a release is cut and recovered.
-- `scripts/` — `check-license-headers.sh`, `image-test.sh` (the image tests in three tiers: CI's
-  full amd64 and reduced arm64 suites, and the release's smoke test), `hooks/rustfmt-on-edit.sh`
-  (the Claude Code edit hook in `.claude/settings.json`) and make-common's `bootstrap-mk-common.sh`.
+- `.license-headers.conf` — which files carry the license header and its text, for make-common's
+  `check-license-headers` hook.
+- `scripts/` — `image-test.sh` (the image tests in three tiers: CI's full amd64 and reduced arm64
+  suites, and the release's smoke test), `hooks/rustfmt-on-edit.sh` (the Claude Code edit hook in
+  `.claude/settings.json`) and make-common's `bootstrap-mk-common.sh`.
 
 ### Generated or vendored: never hand-edit
 
@@ -193,7 +195,7 @@ Run before considering an edit done. `make check` applies to every row.
 | `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings | `make rust-release-binaries`, then `make image-build-test` (and the arm64 run above); keep `docs/release.md#what-ci-proves` true |
 | `.trivyignore.yaml` | every entry scoped to paths or purls, with a statement and an `expired_at`; scan the prebuilt image with the latest Trivy as `trivy-gate` runs it (`--ignore-unfixed --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml`) |
 | `.github/ci-changes.rules` | `cargo test --locked -p meta --test ci_gates`; keep the skip rule in [GitHub conventions](#github-conventions) and `docs/release.md#required-checks` true |
-| `scripts/check-license-headers.sh` | `pre-commit run check-license-headers --all-files` |
+| `.license-headers.conf` | `pre-commit run check-license-headers --all-files --verbose` |
 | `scripts/hooks/rustfmt-on-edit.sh` | shellcheck (in `make check`); run it once by editing a `.rs` file in Claude Code |
 | `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test --locked -p meta --test toolchain --test dockerfiles --test ci_gates --test release`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/release.md#what-ci-proves` true |
 | `.pre-commit-config.yaml`, `Makefile`, `.mk/**` | `make check`, `cargo test --locked -p meta --test toolchain`, `make help` |
@@ -253,8 +255,9 @@ declares `[lints] workspace = true`, and every lint and test command runs worksp
   build stage from its `VERSION`, `COMMIT` and `DATE` arguments, which also fill the image labels.
 - Every Rust and shell file, the Dockerfile, the Makefile and the repo-local `.mk` fragments carry
   the MIT license header, with the year of the file's first commit (copy it from any Rust or shell
-  file, or use the IntelliJ MIT copyright profile). The `check-license-headers` pre-commit hook
-  (`scripts/check-license-headers.sh`) checks the whole tree; the make-common files are exempt.
+  file, or use the IntelliJ MIT copyright profile). The `check-license-headers` pre-commit hook,
+  from make-common, checks the whole tree with `.license-headers.conf`; the make-common files are
+  exempt.
 - A new `#[expect]`, `# shellcheck disable=` or `# droast ignore=` explains why the fix does not
   apply here, not which rule fired (droast also refuses one without a `reason="..."`).
 

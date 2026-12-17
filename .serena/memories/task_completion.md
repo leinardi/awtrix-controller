@@ -12,4 +12,4 @@ every row. Most common:
   toolchain --test dockerfiles --test ci_gates --test release`.
 - `meta/**`: `cargo test --locked -p meta`.
 - `**/*.md`: `pre-commit run lychee --all-files`; prose wraps at 100 columns.
-- New file: MIT license header with the year of first commit (`scripts/check-license-headers.sh`).
+- New file: MIT license header with the year of first commit (`.license-headers.conf`).
