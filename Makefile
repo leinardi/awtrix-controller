@@ -77,8 +77,7 @@ RUST_BUILD_ENV :=
 # environment variable cannot change them (a command-line assignment still can). The
 # Dockerfile's build stage and the setup-zigbuild steps of CI and the release carry copies of the
 # zig, cargo-zigbuild and rust-std pins, which meta/tests/toolchain.rs keeps equal to these.
-# checksums.txt covers both shipped platforms even when a release recovery rebuilds only some
-# (RUST_RELEASE_PLATFORMS).
+# checksums.txt covers both shipped platforms, as the one the release writes does.
 RUST_RELEASE_ZIG_VERSION := 0.17.0
 RUST_RELEASE_ZIG_SHA256_x86_64 := 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
 RUST_RELEASE_ZIG_SHA256_aarch64 := 9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8

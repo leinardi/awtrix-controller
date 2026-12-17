@@ -21,5 +21,6 @@
   from `make rust-release-binaries`), which CI and the release build. Pulling needs a `dhi.io`
   login.
 - Release: gh-composite-actions (release-version with svu, require-ci-green, release-mode,
-  trivy-gate at the latest Trivy); cosign keyless signing + provenance attestations (see
+  trivy-gate at the latest Trivy); the binaries compiled in a read-only `build` job, the publishing
+  `release` job builds none; cosign keyless signing + provenance attestations (see
   `docs/release.md`).
