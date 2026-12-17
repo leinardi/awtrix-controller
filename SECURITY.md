@@ -75,3 +75,5 @@ gh attestation verify awtrix-controller-linux-amd64 --repo leinardi/awtrix-contr
 ```
 
 Releases up to and including v1.1.2 predate this release workflow and carry neither.
+
+<!-- Throwaway change for a CI check. -->
