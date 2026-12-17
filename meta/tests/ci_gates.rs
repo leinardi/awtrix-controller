@@ -575,16 +575,18 @@ fn wiring_problems(ci_text: &str) -> Vec<Problem> {
     problems
 }
 
-/// cargo-deny's two halves: the rust job's offline checks, and the audit job's advisories.
+/// cargo-deny's two halves: the rust job's offline checks, since pre-commit-all skips the hook and an
+/// advisory must not fail a change that touched no dependency; and the audit job's advisories. Each
+/// in a step with no `if` of its own: a step that is skipped checks nothing, and its job passes.
 fn cargo_deny_problems(ci: &Value) -> Vec<Problem> {
     let mut problems = Vec::new();
-    let job = |document: &Value, name: &str| {
-        document
-            .get("jobs")
-            .and_then(|jobs| jobs.get(name))
-            .cloned()
+    let job = |name: &str| ci.get("jobs").and_then(|jobs| jobs.get(name));
+    let runs_always = |job: &Value, command: &str| {
+        steps(job)
+            .iter()
+            .any(|step| text(step.get("run")) == command && step.get("if").is_none())
     };
-    match job(ci, "audit") {
+    match job("audit") {
         None => problems.push(Problem::at(CI_WORKFLOW, "has no audit job")),
         Some(audit) => {
             if text(audit.get("needs")) != "changes" || text(audit.get("if")) != AUDIT_IF {
@@ -593,33 +595,26 @@ fn cargo_deny_problems(ci: &Value) -> Vec<Problem> {
                     format!("audit does not need changes with if: {AUDIT_IF}"),
                 ));
             }
-            if !steps(&audit)
-                .iter()
-                .any(|step| text(step.get("run")) == "make rust-deny")
-            {
+            if !runs_always(audit, "make rust-deny") {
                 problems.push(Problem::at(
                     CI_WORKFLOW,
-                    "audit does not run make rust-deny",
+                    "audit does not run make rust-deny unconditionally",
                 ));
             }
         }
     }
-    // The rust job runs every cargo-deny check but the advisories: pre-commit-all skips the hook, and
-    // an advisory must not fail a change that touched no dependency.
-    let runs: Vec<String> = job(ci, "rust")
-        .map(|rust| {
-            steps(&rust)
-                .iter()
-                .map(|step| text(step.get("run")))
-                .collect()
-        })
-        .unwrap_or_default();
-    if !runs.iter().any(|run| run == "make rust-deny-offline")
-        || runs.iter().any(|run| run == "make rust-deny")
+    let Some(rust) = job("rust") else {
+        problems.push(Problem::at(CI_WORKFLOW, "has no rust job"));
+        return problems;
+    };
+    if !runs_always(rust, "make rust-deny-offline")
+        || steps(rust)
+            .iter()
+            .any(|step| text(step.get("run")) == "make rust-deny")
     {
         problems.push(Problem::at(
             CI_WORKFLOW,
-            "rust does not run make rust-deny-offline, and only that, of cargo-deny",
+            "rust does not run make rust-deny-offline, and only that, of cargo-deny, unconditionally",
         ));
     }
     problems
@@ -744,26 +739,19 @@ fn without_result_checkout(ci: &str) -> String {
     cut().unwrap_or_else(|| ci.to_owned())
 }
 
+/// Each named alteration applied to `ci`, and is refused.
+fn assert_refused(ci: &str, cases: &[(&str, String)]) {
+    for (name, altered) in cases {
+        assert_ne!(altered, ci, "{name}: the alteration did not apply");
+        assert!(!wiring_problems(altered).is_empty(), "{name}");
+    }
+}
+
 /// Each alteration of the real workflow that would let a check pass on nothing is found.
 #[test]
 fn the_wiring_controls_fail() {
     let ci = meta::repo().read(CI_WORKFLOW);
-    let cases: [(&str, String); 20] = [
-        (
-            "a rust job that runs the advisories",
-            ci.replace("        run: make rust-deny-offline\n", "        run: make rust-deny\n"),
-        ),
-        (
-            "a rust job without cargo-deny",
-            ci.replace("        run: make rust-deny-offline\n", "        run: \"true\"\n"),
-        ),
-        (
-            "an audit that runs no advisories",
-            ci.replace(
-                "        run: make rust-deny\n",
-                "        run: make rust-deny-offline\n",
-            ),
-        ),
+    let cases: [(&str, String); 17] = [
         (
             "an audit condition that skips on no decision",
             ci.replace(AUDIT_IF, "needs.changes.outputs.deps == 'true'"),
@@ -830,8 +818,37 @@ fn the_wiring_controls_fail() {
             "        run: scripts/ci-result.sh\n      - run: echo code=false >>\"${GITHUB_OUTPUT}\"",
         )),
     ];
-    for (name, altered) in cases {
-        assert_ne!(altered, ci, "{name}: the alteration did not apply");
-        assert!(!wiring_problems(&altered).is_empty(), "{name}");
-    }
+    assert_refused(&ci, &cases);
+}
+
+/// The same for cargo-deny's two steps.
+#[test]
+fn the_cargo_deny_controls_fail() {
+    const AUDIT_RUN: &str = "        run: make rust-deny\n";
+    const OFFLINE_RUN: &str = "        run: make rust-deny-offline\n";
+    const CONDITION: &str = "        if: github.event_name != 'pull_request'\n";
+    let ci = meta::repo().read(CI_WORKFLOW);
+    let cases = [
+        (
+            "an audit that runs no advisories",
+            ci.replace(AUDIT_RUN, OFFLINE_RUN),
+        ),
+        (
+            "an audit step under a condition",
+            ci.replace(AUDIT_RUN, &format!("{CONDITION}{AUDIT_RUN}")),
+        ),
+        (
+            "a rust job that runs the advisories",
+            ci.replace(OFFLINE_RUN, AUDIT_RUN),
+        ),
+        (
+            "a rust job without cargo-deny",
+            ci.replace(OFFLINE_RUN, "        run: \"true\"\n"),
+        ),
+        (
+            "a rust job's cargo-deny step under a condition",
+            ci.replace(OFFLINE_RUN, &format!("{CONDITION}{OFFLINE_RUN}")),
+        ),
+    ];
+    assert_refused(&ci, &cases);
 }
