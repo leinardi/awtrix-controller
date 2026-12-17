@@ -40,6 +40,7 @@ code       .dockerignore
 code       .editorconfig
 code       .gitattributes
 code       .gitignore
+code       .license-headers.conf
 code       .markdownlint-cli2.yaml
 code       .prettierignore
 code       .prettierrc.json
