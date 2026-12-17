@@ -33,9 +33,9 @@ MK_LOCAL_AUDIT_DEPS_INCLUDED := 1
 # network to fetch the advisory database, so this is the target run deliberately whenever
 # Cargo.toml or Cargo.lock change. The same advisories are checked, with every other cargo-deny
 # check, by the pre-commit hook on those files, by CI's audit job on a pull request that changes an
-# input of make rust-deny (scripts/ci-changes.sh), by every release (release.yaml's audit) and every
-# week (scheduled-scan.yaml). CI's rust job runs make-common's rust-deny-offline instead: licences,
-# bans and sources, no advisories.
+# input of make rust-deny (.github/ci-changes.rules), by every release (release.yaml's audit) and
+# every week (scheduled-scan.yaml). CI's rust job runs make-common's rust-deny-offline instead:
+# licences, bans and sources, no advisories.
 
 .PHONY: audit-deps
 audit-deps: ## Check every Rust dependency against the RustSec advisories (cargo-deny; network required)

@@ -6,10 +6,12 @@
 all-features = true
 
 [advisories]
-# Every vulnerability and unsound advisory fails; "unmaintained" fails for direct and transitive
-# crates alike unless listed below with a reason.
+# Every vulnerability fails; "unsound" and "unmaintained" advisories fail for direct and transitive
+# crates alike (cargo-deny's default for "unsound" reads only the workspace's direct dependencies)
+# unless listed below with a reason.
 version = 2
 unmaintained = "all"
+unsound = "all"
 yanked = "deny"
 ignore = [
     # Unmaintained, pulled in transitively by rmqtt (the embedded broker) and not replaceable from
@@ -23,6 +25,22 @@ ignore = [
     # configuration file, once at startup. No vulnerability is reported against it; serde-saphyr
     # is the safe-Rust way out if that changes.
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml is unmaintained, transitive via serde_yaml_ng; parses only the local config file; no known vulnerability" },
+    # Unsound, with the fix only in heapless 0.9.4: rmqtt 0.24.0 (the embedded broker), directly and
+    # through box-counter, uses postcard 1.1.3, the one crate here that depends on heapless
+    # (0.7.17). Outside its tests, postcard uses only heapless's Vec and String, in serializers and
+    # size traits that nothing here uses: rmqtt and box-counter call only its to_stdvec and
+    # from_bytes, which write to a std Vec and read from a slice. So no API below is reached, from
+    # network input either. Remove them with a rmqtt release whose graph has heapless 0.9.4 or
+    # later, or none.
+    { id = "RUSTSEC-2026-0574", reason = "heapless: affects SortedLinkedList's FindMutView::pop, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0575", reason = "heapless: affects the spsc queue's peek, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0576", reason = "heapless: affects IndexMap::truncate, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0577", reason = "heapless: affects Deque, HistoryBuf, IndexMap and vec::IntoIter dropping a panicking element, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0578", reason = "heapless: affects SortedLinkedList's zeroize, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0579", reason = "heapless: affects Deque::try_from, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0580", reason = "heapless: affects the memory pools, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0581", reason = "heapless: affects Deque::make_contiguous, which nothing in the graph calls; transitive via rmqtt and postcard" },
+    { id = "RUSTSEC-2026-0582", reason = "heapless: affects IndexMap::insert, which nothing in the graph calls; transitive via rmqtt and postcard" },
 ]
 
 [licenses]

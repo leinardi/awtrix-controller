@@ -16,7 +16,6 @@
 - [ShellCheck](https://github.com/koalaman/shellcheck) on `PATH`, at the `shellcheck-py` rev's
   release in `.pre-commit-config.yaml` (CI installs it with gh-composite-actions'
   `setup-shellcheck`): droast's ShellCheck bridge is required, so the droast hook needs it
-- [`jq`](https://jqlang.org/), for the tests: the meta-tests run CI's `scripts/ci-result.sh`
 - [`pre-commit`](https://pre-commit.com/): install the hooks once with `make pre-commit-install`. It
   installs both the `pre-commit` and the `commit-msg` hooks, so commit messages are checked when you
   commit, not when the release runs.
@@ -48,7 +47,7 @@ make check-stage   # the same, on the staged files only
 CI runs the same hooks, the tests, cargo-deny and the image tests on every pull request and every
 push to `main` (`.github/workflows/ci.yaml`). A pull request that changes only documentation skips
 all but the hooks, and the RustSec advisories are checked only on one that changes a dependency
-input, as `scripts/ci-changes.sh` decides.
+input, as `.github/ci-changes.rules` decides.
 
 Every source file carries the MIT license header (the `check-license-headers` hook).
 
