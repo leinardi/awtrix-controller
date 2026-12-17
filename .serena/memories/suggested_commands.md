@@ -7,7 +7,8 @@
   integration file: `cargo test --locked -p awtrix-controller --test broker`; a meta-test:
   `cargo test --locked -p meta --test toolchain`.
 - `make check` (pre-commit, all files) / `make check-stage` (staged only).
-- `make audit-deps` (cargo deny advisories, network), `make rust-deny` (all cargo-deny checks).
+- `make audit-deps` (cargo deny advisories, network), `make rust-deny` (all cargo-deny checks),
+  `make rust-deny-offline` (all but the advisories, no network).
 - `make rust-run ARGS="--config config.yaml"` (version env vars from git; `rust-dist` sets them
   too, `rust-build` does not). The Rust targets come from make-common's `.mk/rust.mk`.
 - `make docker-build` / `make docker-run` (dhi.io login required).

@@ -21,7 +21,8 @@ make rust-doc      # cargo doc --workspace --all-features --no-deps --locked, wa
 make rust-run ARGS="--config config.yaml"   # run with AWTRIX_CONTROLLER_VERSION/_COMMIT/_DATE set from git
 make rust-dist     # stamped release binary in dist/awtrix-controller
 make rust-deny     # cargo deny check: advisories, licences, bans, sources (network required)
-make audit-deps    # cargo deny check advisories (network required); cargo-deny also runs in CI and as a pre-commit hook on Cargo.toml/Cargo.lock/deny.toml changes
+make rust-deny-offline # cargo deny check bans licenses sources, offline (after cargo fetch --locked); CI's rust job
+make audit-deps    # cargo deny check advisories (network required); every check also runs in CI's audit job (on a PR that changes a dependency input) and as a pre-commit hook on Cargo.toml/Cargo.lock/deny.toml changes
 make check         # pre-commit on all files: rustfmt, clippy, tests, linters
 make check-stage   # pre-commit on the staging area only
 make rust-release-binaries  # the static release binaries, dist/awtrix-controller-linux-{amd64,arm64} (zig, cargo-zigbuild)
@@ -86,8 +87,10 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
   pins and digests, Trivy never pinned, no vacuous flags), `dockerfiles.rs` (the image's frontend,
   its five stages and their tag-pinned bases), `workspace_lints.rs` (every member opts into the
   workspace lints), `rust_common_pins.rs` (the rust-common pins: one `vX.Y.Z` tag, each
-  `version` its `<major>.<minor>`) and `rust_common_boundary.rs` (one package per crate at
-  rust-common's boundary, taken through its re-export). Most run rust-common's `repo-meta`
+  `version` its `<major>.<minor>`), `rust_common_boundary.rs` (one package per crate at
+  rust-common's boundary, taken through its re-export) and `ci_gates.rs` (which CI jobs a change may
+  skip: the `scripts/ci-changes.sh` decision on scratch merge commits, `scripts/ci-result.sh`, and
+  the `ci.yaml` wiring between them; it needs `jq`). Most run rust-common's `repo-meta`
   checks with this repository's parameters, beside the rules that are its own.
   `meta/src/lib.rs` holds what they share: `repo()`, the repository under test.
 - `deployments/` — the Dockerfile (`dhi.io` bases pinned by tag, deliberately not by digest:
@@ -95,16 +98,17 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
   stage: `runtime`, the default, whose build stage cross-compiles a static musl binary with
   cargo-zigbuild, and `prebuilt`, which COPYs the release binary from the `dist` build context), a
   compose example and the sample config.
-- `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `rust`, `image`, `conventional-commits` and
-  the `ci-result` aggregator; the reviewdog jobs on pull requests), `release.yaml` (`guard`,
-  `ci-green`, `audit`, `release`; [`docs/release.md`](docs/release.md)), `scheduled-scan.yaml` and
-  `pre-commit-warmup.yaml`. Shared steps come from
+- `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
+  `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
+  `release.yaml` (`guard`, `ci-green`, `audit`, `release`; [`docs/release.md`](docs/release.md)),
+  `scheduled-scan.yaml` and `pre-commit-warmup.yaml`. Shared steps come from
   [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA.
   `.trivyignore.yaml` holds the scans' accepted findings.
 - `droast.toml` — the Dockerfile Roast policy: the seven required OCI labels, strict labels, a
   required ShellCheck bridge.
 - `docs/release.md` — how a release is cut and recovered.
-- `scripts/` — `check-license-headers.sh`, `image-test.sh` (the image tests in three tiers: CI's
+- `scripts/` — `check-license-headers.sh`, `ci-changes.sh` (which CI jobs a change can affect),
+  `ci-result.sh` (the `ci-result` verdict), `image-test.sh` (the image tests in three tiers: CI's
   full amd64 and reduced arm64 suites, and the release's smoke test), `hooks/rustfmt-on-edit.sh`
   (the Claude Code edit hook in `.claude/settings.json`) and make-common's `bootstrap-mk-common.sh`.
 
@@ -186,9 +190,10 @@ Run before considering an edit done. `make check` applies to every row.
 | `deployments/docker/Dockerfile`, `droast.toml`, `.dockerignore` | `cargo test --locked -p meta --test dockerfiles --test toolchain` (droast runs in `make check`); gh-composite-actions' `check-pinned-bases/check-pinned-bases.sh --tag-only dhi.io deployments/docker/Dockerfile`; `make rust-release-binaries`, then `make image-build-test`, and with QEMU `make image-build-test IMAGE_PLATFORM=linux/arm64 IMAGE_TEST_TIER=reduced`; `make docker-build` (all need a `dhi.io` login) |
 | `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings | `make rust-release-binaries`, then `make image-build-test` (and the arm64 run above); keep `docs/release.md#what-ci-proves` true |
 | `.trivyignore.yaml` | every entry scoped to paths or purls, with a statement and an `expired_at`; scan the prebuilt image with the latest Trivy as `trivy-gate` runs it (`--ignore-unfixed --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml`) |
+| `scripts/ci-changes.sh`, `scripts/ci-result.sh` | `cargo test --locked -p meta --test ci_gates`, `pre-commit run shellcheck --files <file>`; keep the skip rule in [GitHub conventions](#github-conventions) and `docs/release.md#required-checks` true |
 | `scripts/check-license-headers.sh` | `pre-commit run check-license-headers --all-files` |
 | `scripts/hooks/rustfmt-on-edit.sh` | shellcheck (in `make check`); run it once by editing a `.rs` file in Claude Code |
-| `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test --locked -p meta --test toolchain --test dockerfiles`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/release.md#what-ci-proves` true |
+| `.github/workflows/**`, `.github/dependabot.yml` | `pre-commit run actionlint --all-files`, `cargo test --locked -p meta --test toolchain --test dockerfiles --test ci_gates`; reason through each trigger the workflow has (pull request, fork pull request, push, dispatch, schedule); for `release.yaml`, keep `docs/release.md` in step and dispatch a dry run once CI passed on the commit; for `ci.yaml`'s `image` job, keep `docs/release.md#what-ci-proves` true |
 | `.pre-commit-config.yaml`, `Makefile`, `.mk/**` | `make check`, `cargo test --locked -p meta --test toolchain`, `make help` |
 | `meta/**` | `cargo test --locked -p meta` |
 | `**/*.md` | `pre-commit run lychee --all-files` (offline links and fragments); prose wraps at 100 columns (markdownlint) |
@@ -259,6 +264,15 @@ Shared by every `leinardi/*` repository.
   Every checkout that pushes nothing sets `persist-credentials: false`; the release's checkout
   sets it too, and its tag push passes the token to that one `git push`. Every job that holds a
   write permission or `id-token` runs in the `release` environment.
+- **No gate passes on nothing, and only `changes` decides a skip.** A CI job may be skipped only when
+  the changed paths of the checked-out merge commit cannot affect it, as decided by
+  `scripts/ci-changes.sh` (`ci.yaml`'s `changes` job). It fails closed: an unknown path, a diff it
+  cannot establish, or a missing or malformed decision runs everything, and `ci-result` accepts a
+  skip only on an explicit `false` from `changes`. Pushes to `main` skip nothing but the advisories
+  (`audit`), which the release's own `audit` job and the weekly scan run. A path on its documentation
+  list must be one no build, test or image job reads. A new `ci.yaml` gate joins `ci-result`'s
+  `needs` and the expected jobs of `scripts/ci-result.sh` together: it fails on a missing or unknown
+  job.
 - **Concurrency:** CI groups a pull request's runs by `${{ github.workflow }} @ <head label>` and
   cancels the older one; every other run (a push to the default branch, a dispatch) gets its own
   group, `${{ github.run_id }}`, because GitHub keeps one pending run per group and the release

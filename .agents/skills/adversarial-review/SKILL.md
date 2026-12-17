@@ -192,6 +192,13 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
   it before the first step that publishes: a publishing step moved above that wait, or the wait made
   conditional, is a finding. Trivy exceptions live only in `.trivyignore.yaml`, with a statement and
   an `expired_at`.
+- Only `scripts/ci-changes.sh` decides that a CI job may skip (`ci.yaml`'s `changes` job), from
+  the merge commit the run checked out, and it fails closed: an unknown path, a diff it cannot
+  establish, or a missing or malformed decision runs everything. `scripts/ci-result.sh` accepts a
+  skip only on an explicit, lowercase `false`, and only with a result for every expected job. A
+  push skips nothing but the advisory `audit`, which the release's own `audit` job runs. A skip
+  decided anywhere else, a condition that skips on a missing decision, or a path on the
+  documentation list that code, tests or the image read, is a finding.
 - Every workflow starts at `permissions: contents: read`; actions are pinned to a full commit
   SHA.
 - **Commit type matches whether it ships.** `svu` derives the release from the Conventional
@@ -213,7 +220,7 @@ concrete failing input per candidate rather than asserting "looks fine".
 - **Contract drift**: a flag, environment variable, config key, topic, payload field, exit code
   or error text changed without updating every consumer and the docs (*Docs drift* below).
 - **Meta-tests**: a test under `meta/tests/` (pins, vacuous flags, Dockerfile invariants,
-  the license script) guards a claim about the repository rather than the
+  the CI skip decision, the license script) guards a claim about the repository rather than the
   product. Make the guarded thing go wrong and check the test notices: a test that passes because
   its input is empty, its file list matched nothing, its rule never ran, its tool was skipped
   or an allowlist entry swallows the new line is a

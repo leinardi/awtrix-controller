@@ -16,6 +16,7 @@
 - [ShellCheck](https://github.com/koalaman/shellcheck) on `PATH`, at the `shellcheck-py` rev's
   release in `.pre-commit-config.yaml` (CI installs it with gh-composite-actions'
   `setup-shellcheck`): droast's ShellCheck bridge is required, so the droast hook needs it
+- [`jq`](https://jqlang.org/), for the tests: the meta-tests run CI's `scripts/ci-result.sh`
 - [`pre-commit`](https://pre-commit.com/): install the hooks once with `make pre-commit-install`. It
   installs both the `pre-commit` and the `commit-msg` hooks, so commit messages are checked when you
   commit, not when the release runs.
@@ -31,6 +32,7 @@ make verify           # rust-build, rust-fmt-check, rust-clippy and rust-test in
 make rust-run ARGS="--config config.yaml"  # run with the version strings set from git
 make audit-deps       # cargo-deny against the RustSec advisories (network required)
 make rust-deny        # every cargo-deny check: advisories, licences, bans, sources (network required)
+make rust-deny-offline # licences, bans and sources, offline (after cargo fetch --locked), as CI's rust job
 make rust-release-binaries  # the static release binaries in dist/, as the release builds them
 make image-build-test # the image from those binaries, then its full test suite
 make docker-build     # the container image's default target, which compiles the binary itself
@@ -44,7 +46,9 @@ make check-stage   # the same, on the staged files only
 ```
 
 CI runs the same hooks, the tests, cargo-deny and the image tests on every pull request and every
-push to `main` (`.github/workflows/ci.yaml`).
+push to `main` (`.github/workflows/ci.yaml`). A pull request that changes only documentation skips
+all but the hooks, and the RustSec advisories are checked only on one that changes a dependency
+input, as `scripts/ci-changes.sh` decides.
 
 Every source file carries the MIT license header (the `check-license-headers` hook).
 

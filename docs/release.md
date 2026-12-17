@@ -230,9 +230,14 @@ being released:
   the release's own SHA, on `main`, and its `ci-result` job must have passed on the run's newest
   attempt.
 - **The code was tested on that commit.** `ci-result` needs the `rust` job (rustfmt, clippy, the
-  tests, the docs and cargo-deny) and `pre-commit-all` (every hook on every file).
+  tests, the docs and cargo-deny's licences, bans and sources, offline) and `pre-commit-all` (every
+  hook on every file). The RustSec advisories are not part of the push run: CI's `audit` job runs
+  them only on a pull request that changes an input of `make rust-deny`, so the release's own `audit`
+  job is what checks them for the commit being released, and `scheduled-scan.yaml` checks `main`
+  every week.
 - **The packaging was tested on that commit.** `ci-result` needs the `image` job, which runs on
-  every pull request and every push, with no path filter. It builds the static binaries with
+  every push and every pull request that changes more than documentation (the `changes` job,
+  `scripts/ci-changes.sh`; a push never skips it). It builds the static binaries with
   `make rust-release-binaries`, the release's own make target, then the `prebuilt` image target
   from them for both platforms:
   - **linux/amd64, the full suite** (`scripts/image-test.sh --tier full`): the image is the
@@ -287,7 +292,8 @@ enforces. When an entry expires, bump what carries the fix if it is out, otherwi
 with a fresh reason.
 
 The binary is not built with `cargo auditable`, so Trivy cannot see its crates; cargo-deny, in the
-`audit` job and CI, is the check for them.
+`audit` job, the weekly scan and CI's `audit` job on a pull request that changes a dependency input,
+is the check for them.
 
 ## Dry runs
 
@@ -476,10 +482,22 @@ protection rules.
 A failing CI job does not block a merge on its own: the default-branch ruleset needs a
 `required_status_checks` rule for that. The rulesets are managed as code in
 [gh-leinardi-iac](https://github.com/leinardi/gh-leinardi-iac), so add checks there, not with
-`gh api`. `ci-result` is the one check to require: it needs `pre-commit-all`, `conventional-commits`
-(pull requests only), `rust` and `image`, and runs always, so a skipped or failed job fails it. The
-reviewdog jobs only annotate pull requests. The release does not depend on the rule: it reads
-`ci-result` of the commit's push run itself (`require-ci-green`).
+`gh api`. `ci-result` is the one check to require: it needs `pre-commit-all`, `conventional-commits`,
+`changes`, `rust`, `image` and `audit`, runs always, and fails unless each one is there and
+succeeded (`scripts/ci-result.sh`). Three skips pass, each only when it was asked for:
+
+- `conventional-commits` off pull requests;
+- `rust` and `image` on a pull request whose `changes` job decided, exactly `code=false`, that it
+  changes only documentation;
+- `audit` wherever `changes` decided exactly `deps=false`: a push, or a pull request that changes no
+  input of `make rust-deny`.
+
+The workflow uses no path filter, so the check reports on every pull request. The decision comes from
+the merge commit the run checked out and fails closed (`scripts/ci-changes.sh`,
+`meta/tests/ci_gates.rs`). The reviewdog jobs only annotate pull requests.
+
+The release does not depend on the rule: it reads `ci-result` of the commit's push run itself
+(`require-ci-green`).
 
 Repository admins keep the ruleset's pull-request bypass, so an admin can still merge a pull request
 whose check fails. That is a deliberate escape hatch, not a gap in the check.

@@ -420,11 +420,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the prerequisites and the full list.
 ## CI / Release
 
 - **CI** (`.github/workflows/ci.yaml`): on every pull request and every push to `main`, rustfmt,
-  clippy, the tests and cargo-deny, every pre-commit hook on every file
+  clippy, the tests and cargo-deny (the RustSec advisories only on a pull request that changes a
+  dependency input), every pre-commit hook on every file
   ([droast](https://github.com/immanuwell/dockerfile-roast), dclint, markdownlint, shellcheck,
   yamllint, …), the release's packaging path (the static binaries, and the image built from them
   and tested on both platforms), and on pull requests a Conventional Commits check of every
-  commit; `ci-result` is the one check that stands for all of them.
+  commit; `ci-result` is the one check that stands for all of them. A pull request that changes only
+  documentation skips the build, test and image jobs.
 - **Release** (`.github/workflows/release.yaml`): dispatched by hand, with an optional version
   derived from the commits when left empty. Once CI has passed on the commit, it builds static
   binaries for `linux/amd64` and `linux/arm64` and a multi-arch image from them, smoke-tests and
