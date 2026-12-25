@@ -9,6 +9,23 @@ approve: true
 guidance:
   - .agents/skills/adversarial-review/SKILL.md
   - AGENTS.md
+  # What the skill names for these paths. What any change can break stays in the skill itself.
+  - file: .agents/skills/adversarial-review/references/release-and-image.md
+    paths:
+      - .dockerignore
+      - .github/**
+      - .mk/**
+      - .pre-commit-config.yaml
+      - .trivyignore.yaml
+      - Makefile
+      - clippy.toml
+      - deny.toml
+      - deployments/**
+      - docs/release.md
+      - droast.toml
+      - meta/**
+      - rust-toolchain.toml
+      - scripts/**
 
 instructions:
   - text: |

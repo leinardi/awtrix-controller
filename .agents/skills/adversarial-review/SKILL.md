@@ -148,16 +148,16 @@ warnings reach the configured format.
 
 ### Weather is optional and outbound only
 
-Disabled unless `weather.enabled`. Polls `api.open-meteo.com` through the scheduler with ureq
-in `spawn_blocking`, each fetch under a 10 s global timeout; shutdown never waits for a fetch in
+Disabled unless `weather.enabled`. Polls `api.open-meteo.com` through the scheduler with ureq in
+`spawn_blocking`, each fetch under a 10 s global timeout; shutdown never waits for a fetch in
 flight. A `null` in the forecast is a missing value (Q1), skipped by the checks that need it. A
 failed fetch clears the overlay and keeps event state; the state manager decides what to notify
 (new, more severe, changed fingerprint, or older than the repeat interval), and
-`on_device_connected` replays the last batch while it is younger than
-`notification_repeat_minutes` and its source fetch is younger than `data_stale_ttl_minutes`.
-Polls that do not notify must not refresh the cached batch's fetch timestamp.
-`--weather-wmo` replaces the fetch with a simulation for
-debugging.
+`on_device_connected` replays the last batch while it is younger than `notification_repeat_minutes`
+and its source fetch is younger than `data_stale_ttl_minutes`. Polls that do not notify must not
+refresh the cached batch's fetch timestamp. Check that configured weather warning controls have an
+observable effect, including the stale-data TTL of cached notification replays and both visibility
+thresholds for fog. `--weather-wmo` replaces the fetch with a simulation for debugging.
 
 ### Shutdown is bounded
 
@@ -174,57 +174,21 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
 
 ### Image, release and CI
 
-- The image (`deployments/docker/Dockerfile`) pins every base by tag (not by digest: dhi.io
-  republishes its tags with security fixes), pins the `# syntax` frontend by digest, carries the
-  seven OCI labels `droast.toml` requires, and runs on `dhi.io/static`, relying on its non-root
-  default user (there is no explicit `USER`). The build stage cross-compiles a static musl binary
-  with cargo-zigbuild, and every download in it (zig, `rust-std`) is checked against a sha256.
-  Adding root, a shell or a package manager to the base stage, a base on `latest` or with no tag, a
-  digest pin on a dhi.io base (they are tag-only on purpose: dhi.io rebuilds too often), or an
-  unchecked download, is a finding. `meta/tests/dockerfiles.rs` and `check-pinned-bases` guard the
-  pins and the downloads, the image test's full tier the non-root user; nothing guards against a
-  shell or a package manager. The `prebuilt` target must COPY the release asset unchanged, so the
-  image binary stays byte-identical to it (`scripts/image-test.sh` checks the sha256).
-- `docs/release.md` is the release contract: the `guard` job refuses any ref but `main`; the mode
-  comes from fail-closed lookups (only "not found" reads as absent); the image is built once, from
-  the binaries the `build` job built (or the published ones `release-mode` verified), smoke-tested
-  and scanned by digest, copied with `skopeo copy --all --preserve-digests`, attested and signed
-  before it is tagged `:<version>`. The release runs no test suite of its own: it gates on CI of the
-  exact commit (`require-ci-green`), so a change that weakens CI's `image` or `rust` job weakens the
-  release. The `audit` job runs alongside the build, and `require-job-success` waits for it before
-  the last look at the remote's tags and the first step that publishes: a publishing step or the tag
-  gate moved above that wait, or the wait made conditional, is a finding. Trivy exceptions live only
-  in `.trivyignore.yaml`, with a statement and an `expired_at`.
-- The binaries are compiled only in the release's `build` job, with `contents: read`, no `release`
-  environment, no secret and no registry login, and a cache only that job writes. The `release` job
-  compiles nothing (no cargo, zig, npm or make, no image target but `prebuilt`) and restores no
-  Actions cache, since any job on `main` can write one: `setup-qemu-action` and
-  `setup-buildx-action` restore one unless `cache-image` and `cache-binary` are `false`. Anything
-  that gives the first access, or the second a build, is **critical** (`meta/tests/release.rs`).
-- The `release` job takes a built binary only from a `build` that succeeded, by the attempt that
-  built it and the sha256 it recorded, and only for a platform `release-mode` asks to rebuild: a
-  published binary wins. Its condition names no result of `build`, so a recovery that rebuilds
-  nothing survives a failed one. Every job after the skippable `dependabot` job writes out its
-  condition, since the implicit `success()` is false on a dispatch.
-- Only gh-composite-actions' `ci-changes` decides that a CI job may skip (`ci.yaml`'s `changes`
-  job), from the merge commit the run checked out and the base's `.github/ci-changes.rules`, and it
-  fails closed: a path no rule matches, a diff it cannot establish, or a missing or malformed
-  decision runs everything. Its `ci-result` accepts a skip only on an explicit, lowercase `false`,
-  and only with a result for every expected job. A push skips only the advisory `audit`, which the
-  release's own `audit` job runs, and `conventional-commits`. A skip decided anywhere else, a
-  condition that skips on a missing decision, or a path under a `none` rule that code, tests or the
-  image read, is a finding.
-- Every workflow starts at `permissions: contents: read`; actions are pinned to a full commit SHA.
-  The one exception to the pin is `ai-review.yaml`: it calls ai-code-review's reusable workflows at
-  `@v1` on `pull_request_target`, and its `resolve` job writes contents and pull requests outside
-  the `release` environment. That covers only this file calling those two workflows, with no step
-  that checks out or runs code of the pull request.
-- **Commit type matches whether it ships.** `svu` derives the release from the Conventional
-  Commits since the last tag, and PRs land as merge commits, so every commit counts. A change
-  users should receive in the binary or the image typed `chore`, `docs`, `refactor` or `perf`
-  never ships; tooling, CI or docs typed `feat` or `fix` cuts a release that changes nothing; a
-  stray `!` cuts a major; and a word ending in `feat` or `fix` right before a colon anywhere in a
-  subject counts as that type (`AGENTS.md`, `docs/release.md`).
+For a change to `.github/`, `.mk/`, `deployments/`, `meta/`, `scripts/`, the Makefile, the
+toolchain, lint, cargo-deny, pre-commit, droast, Trivy or `.dockerignore` configuration, or
+`docs/release.md`, also read [references/release-and-image.md](references/release-and-image.md). It
+says which access, build, cache, pin and skip changes are critical.
+
+Two points hold for every change:
+
+- Code, a test or the image build that starts to read a path under a `none` rule of
+  `.github/ci-changes.rules` (such as documentation, `.agents/` and `LICENSE`) is a finding: a
+  change to that path then skips the jobs that read it, and no test notices.
+- **Commit type matches whether it ships.** Every commit counts, not only the pull request. A change
+  users should receive in the binary or the image typed `chore`, `docs`, `refactor` or `perf` never
+  ships; tooling, CI or docs typed `feat` or `fix` cuts a release that changes nothing; a stray `!`
+  cuts a major; a word ending in `feat` or `fix` right before a colon counts as that type
+  (`AGENTS.md`, "Commit messages").
 
 ## Adversarial passes
 
@@ -296,9 +260,7 @@ and run test harnesses.
 - A behaviour that differs from 1.x needs its row in the README's migration section.
 
 A surface the code has and the docs do not mention is a finding; so is a documented one
-nothing implements, and a default in the docs that differs from the code. Check that configured
-weather warning controls have an observable effect, including the stale-data TTL of cached
-notification replays and both visibility thresholds for fog.
+nothing implements, and a default in the docs that differs from the code.
 
 ## Gates
 
