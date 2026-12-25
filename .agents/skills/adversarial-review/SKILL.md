@@ -212,7 +212,10 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
   a missing decision, or a path under a `none` rule that code, tests or the image read, is a
   finding.
 - Every workflow starts at `permissions: contents: read`; actions are pinned to a full commit
-  SHA.
+  SHA. The one exception is `ai-review.yaml`: it calls ai-code-review's reusable workflows at `@v1`
+  on `pull_request_target`, and its `resolve` job writes outside the `release` environment. That
+  covers only this file calling those two workflows, with no step that checks out or runs code of
+  the pull request.
 - **Commit type matches whether it ships.** `svu` derives the release from the Conventional
   Commits since the last tag, and PRs land as merge commits, so every commit counts. A change
   users should receive in the binary or the image typed `chore`, `docs`, `refactor` or `perf`

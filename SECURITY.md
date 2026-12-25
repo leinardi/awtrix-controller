@@ -41,9 +41,11 @@ caught it.
 - **Outbound traffic.** The controller calls the Open-Meteo forecast API over HTTPS for weather
   overlays, sending the configured coordinates and timezone and nothing else.
 - **Supply chain.** Every GitHub Action is pinned to a commit SHA and every image the workflows and
-  the Dockerfile use to an index digest. Each release image is scanned for `HIGH` and `CRITICAL`
-  vulnerabilities before its version is tagged, and the latest release is scanned again every week,
-  together with the Go dependencies. The release process is described in
+  the Dockerfile use to an index digest. The one exception among the actions is the maintainer's own
+  [ai-code-review](https://github.com/leinardi/ai-code-review), which `ai-review.yaml` calls at
+  `@v1` on `pull_request_target`, running no code of the pull request. Each release image is scanned
+  for `HIGH` and `CRITICAL` vulnerabilities before its version is tagged, and the latest release is
+  scanned again every week, together with the Go dependencies. The release process is described in
   [docs/release.md](docs/release.md).
 
 ## Verifying a release
