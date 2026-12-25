@@ -427,6 +427,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the prerequisites and the full list.
   and tested on both platforms), and on pull requests a Conventional Commits check of every
   commit; `ci-result` is the one check that stands for all of them. A pull request that changes only
   documentation skips the build, test and image jobs.
+- **AI review** (`.github/workflows/ai-review.yaml`): every pull request is reviewed by
+  [ai-code-review](https://github.com/leinardi/ai-code-review), with the settings in
+  `.ai-code-review.yaml`.
 - **Release** (`.github/workflows/release.yaml`): dispatched by hand, with an optional version
   derived from the commits when left empty. Once CI has passed on the commit, it builds static
   binaries for `linux/amd64` and `linux/arm64` and a multi-arch image from them, smoke-tests and

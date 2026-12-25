@@ -104,9 +104,12 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
 - `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
   `release.yaml` (`guard`, `ci-green`, `audit`, `build`, `release`;
-  [`docs/release.md`](docs/release.md)), `scheduled-scan.yaml` and `pre-commit-warmup.yaml`. Shared
-  steps come from [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned
-  by SHA. `.trivyignore.yaml` holds the scans' accepted findings.
+  [`docs/release.md`](docs/release.md)), `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and
+  `ai-review.yaml` ([Pull request reviews](#pull-request-reviews)). Shared steps come from
+  [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA, as every
+  action and reusable workflow is, except ai-code-review at `@v1` in `ai-review.yaml`.
+  `.trivyignore.yaml` holds the scans' accepted findings.
+- `.ai-code-review.yaml` — the settings of the automatic pull request review.
 - `droast.toml` — the Dockerfile Roast policy: the seven required OCI labels, strict labels, a
   required ShellCheck bridge.
 - `docs/release.md` — how a release is cut and recovered.
@@ -268,7 +271,8 @@ Shared by every `leinardi/*` repository.
 - **Jobs:** every job sets `timeout-minutes` (a composite action cannot time out its own steps).
   Every checkout that pushes nothing sets `persist-credentials: false`; the release's checkout
   sets it too, and its tag push passes the token to that one `git push`. Every job that holds a
-  write permission or `id-token` runs in the `release` environment.
+  write permission or `id-token` runs in the `release` environment, except the `resolve` job of
+  `ai-review.yaml`, which calls ai-code-review's reusable workflow and holds no secret.
 - **No gate passes on nothing, and only `changes` decides a skip.** A CI job may be skipped only
   when the changed paths of the checked-out merge commit cannot affect it, as decided by
   gh-composite-actions' `ci-changes` with the base commit's `.github/ci-changes.rules` (`ci.yaml`'s
@@ -321,6 +325,29 @@ Skills live in `.agents/skills/` (symlinked as `.claude/skills`). Load them befo
 after review:
 
 - `adversarial-review` — for any review request ("review my diff", "is this ready to merge").
+
+## Pull request reviews
+
+[ai-code-review](https://github.com/leinardi/ai-code-review) reviews every pull request with Claude
+(`.github/workflows/ai-review.yaml`, settings in `.ai-code-review.yaml`; the versions on `main`
+count). The App `leinardi-ai-review-public` posts the results. It replaces CodeRabbit: do not comment
+`@coderabbitai` any more.
+
+- **It starts by itself** when a pull request is opened, marked ready or pushed to. Comment `/review`,
+  with nothing else in the comment, to get a review again or after a failed one. Every review uses the
+  maintainer's Claude plan, so push finished work, not every small step.
+- **One comment is the summary**, edited after each round: the result, the open findings and a prompt
+  with all of them. New findings on the diff also get inline comments. Older reviews are hidden.
+- **Check each finding against the code.** Fix it, or answer in its conversation why it does not hold:
+  the next round reads the answer. Conversations about fixed findings are resolved automatically.
+- **The required check `ai-code-review (main)`** is green when nothing blocks the merge, yellow while
+  there is no result, and red for blocking findings or a failed review; its text gives the reason.
+- **Approvals:** the App approves the maintainer's pull requests when nothing blocks them. It never
+  approves those of bots, such as Dependabot, or from forks: they get the comment, the check and,
+  where something blocks, a request for changes, and the maintainer decides. A fork's pull request
+  needs a `/review` from the maintainer for each commit.
+- A push makes the approval outdated, and a pull request has to be up to date with `main`: update it
+  once, right before the merge.
 
 ## Commit messages
 

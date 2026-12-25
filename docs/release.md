@@ -445,6 +445,11 @@ an action that moved would execute inside the release job, which holds `contents
 their checksums inside the gh-composite-actions that install them; the zig and cargo-zigbuild
 versions and checksums are written out in the workflows.
 
+The one exception among the actions is `ai-review.yaml`, which calls the maintainer's
+[ai-code-review](https://github.com/leinardi/ai-code-review) at `@v1`, so that its releases need no
+pull request here. It runs on `pull_request_target`, with the version of the file on `main`, and
+runs no code of the pull request.
+
 **Every image the release job runs is pinned by digest**: the job-local registry and skopeo in the
 workflow's `env`, the QEMU emulator and the Dockerfile frontend (`# syntax=…@sha256:…`). Bump them
 by hand, resolving a new digest with `docker buildx imagetools inspect <image>:<tag>`. **The
@@ -473,7 +478,9 @@ and no build runs there: the `build` job compiles the binaries with `contents: r
 `ci-green` adds `actions: read`, and the
 reviewdog jobs in `ci.yaml` add `pull-requests: write` to post their review. The scheduled scan's
 `ignorefile` job writes through a GitHub App installation token instead, with contents and pull
-requests write, to push its branch and open its pull request.
+requests write, to push its branch and open its pull request. The `resolve` job of `ai-review.yaml`
+adds `contents: write` and `pull-requests: write` to resolve review threads, outside the `release`
+environment; it holds no secret and runs no model.
 
 **Caches.** The release's Rust build cache is its own (`prefix-key: release`), restored and saved
 only by its `build` job, which runs on `main` only; CI's (`shared-key: ci`) is saved only on `main`,
@@ -523,7 +530,8 @@ protection rules.
 A failing CI job does not block a merge on its own: the default-branch ruleset needs a
 `required_status_checks` rule for that. The rulesets are managed as code in
 [gh-leinardi-iac](https://github.com/leinardi/gh-leinardi-iac), so add checks there, not with
-`gh api`. `ci-result` is the one check to require: it needs `pre-commit-all`,
+`gh api`. `ci-result` is the one required check of CI (the ruleset also requires the
+[automatic review's](../AGENTS.md#pull-request-reviews)): it needs `pre-commit-all`,
 `conventional-commits`, `changes`, `rust`, `image` and `audit`, runs always, and fails unless each
 one is there and succeeded (gh-composite-actions' `ci-result`, which is also given the list of jobs
 to expect). Three skips pass, each only when it was asked for:

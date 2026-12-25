@@ -58,6 +58,9 @@ Every source file carries the MIT license header (the `check-license-headers` ho
 - Keep pull requests focused: one logical change each.
 - All CI checks must pass before merge.
 
+An automatic reviewer comments on pull requests. On one from a fork, a maintainer starts it. If one
+of its findings is wrong, say why in its conversation.
+
 ## Commit messages
 
 All commits must follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
