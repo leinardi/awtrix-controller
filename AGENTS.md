@@ -129,7 +129,7 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
 tag in the root `Cargo.toml`'s `[workspace.dependencies]`. The comments in the manifests say what
 each one is for.
 
-The current pin is `v4.2.0`. <!-- rust-pin-current -->
+The current pin is `v5.0.0`. <!-- rust-pin-current -->
 
 - **A behaviour difference is a parameter of the shared crate**, passed from here, never a fork of
   its code into this repository. A fix to shared code lands in rust-common first, then reaches here
