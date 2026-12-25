@@ -29,6 +29,12 @@
 //! required fields are checked, defaults are applied (all here, from `defaults`), and value
 //! constraints are validated.
 //!
+//! The loader stays in this repository. rust-common's `config-layer` (from `BitGauge`) reads the
+//! file into an untyped tree, lays an environment overlay over it, types each value through a
+//! profile and collects every problem. This one ignores unknown keys, has no environment overlay
+//! and reads scalars as Go's yaml.v3 did (`lenient`), which `config-layer` does not reproduce:
+//! moving to it would change what a configuration file is accepted with.
+//!
 //! Weather threshold defaults differ from Go (Q2): Go replaced an explicit
 //! `0` by the default, so `frost_temp_c: 0` could not be configured. Here only an absent (or
 //! `null`) threshold takes the default; any given value is used, and validation checks its range
