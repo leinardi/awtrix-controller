@@ -86,11 +86,10 @@ These are the ways this controller breaks that generic reviewers miss.
 ### What is pushed to devices is the firmware's contract
 
 - Settings go to `{client_id}/settings`, **retained**, QoS 1 (`settings::push`), as a partial
-`model::Settings`: only the managed fields, each skipped when unset except `OVERLAY`, whose `null`
-clears the overlay. `BRI`/`ABRI` are `Option`s so `0`/`false` are sent: energy saving active is
-`BRI=1, ABRI=false`, inactive is `ABRI=true` with no `BRI`. Settings are pushed on connect and to
-every connected
-  device on each day/night, energy-saving or overlay change.
+  `model::Settings`: only the managed fields, each skipped when unset except `OVERLAY`, whose
+  `null` clears the overlay. `BRI`/`ABRI` are `Option`s so `0`/`false` are sent: energy saving
+  active is `BRI=1, ABRI=false`, inactive is `ABRI=true` with no `BRI`. Settings are pushed on
+  connect and to every connected device on each day/night, energy-saving or overlay change.
 - Notifications go to `{client_id}/notify`, **not retained**, QoS 1. A retained notification
   would replay on every reconnect: a finding.
 - The serde names in `src/model` are the firmware's exact keys, in Go's field order, and the
@@ -121,21 +120,24 @@ every connected
 - No child process: `clippy.toml` bans `std::process::Command::new` and
   `tokio::process::Command::new`. Only a test or meta-test that runs a program carries an
   `#[expect(clippy::disallowed_methods)]` for it; one in production code is a finding.
-- With no `timezone`, day/night, energy saving and scheduled notifications use the system zone
-  but the weather controller uses `UTC`, as Go did.
+- With no `timezone`, day/night, energy saving, scheduled notifications and every quiet-hours window
+  (the weather's too) use the system zone, but the weather forecast and its texts use `UTC`, as Go
+  did.
 - Polar night or midnight sun (the sun function returns `None`) means Night and a retry at the
   next local midnight, never a spin.
 
 ### Config fails closed where it matters
 
-`config::load` rejects missing MQTT credentials, a missing latitude or longitude, an unknown
-IANA time zone, a malformed theme color, an unknown `log_format` and an out-of-range weather
-threshold; `run` exits `1` on a flag or config error and `2` when startup fails. What does
+`config::load` rejects missing MQTT credentials, a missing latitude or longitude, an unknown IANA
+time zone, a malformed theme color, an unknown `log_format`, an out-of-range weather threshold, a
+negative weather interval, horizon or count (`0` selects the default) and a malformed or half-given
+quiet-hours window; `run` exits `1` on a flag or config error and `2` when startup fails. What does
 **not** fail (verify before relying on it), and must not be assumed to:
 
 - An invalid scheduled notification is skipped with a warning, not rejected.
 - `energy_saving.start`/`end` are only defaulted by the loader; a malformed value fails when the
-  energy-saving controller starts, exit `2`.
+  energy-saving controller starts, exit `2`. So does an MQTT port outside 0 to 65535, when the
+  broker starts.
 - Unknown keys are ignored, as yaml.v3 did, so a misspelled key silently becomes its default.
 - The decoder reads YAML the way yaml.v3 did (`yes`/`no` booleans, octal and `_` in integers,
   `null` as absent); a change to it that narrows what loads breaks existing configs.
@@ -177,11 +179,12 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
   seven OCI labels `droast.toml` requires, and runs on `dhi.io/static`, relying on its non-root
   default user (there is no explicit `USER`). The build stage cross-compiles a static musl binary
   with cargo-zigbuild, and every download in it (zig, `rust-std`) is checked against a sha256.
-  Adding root, a shell or a package manager to the base stage, a base on `latest` or with no tag,
-  a digest pin on a dhi.io base (they are tag-only on purpose: dhi.io rebuilds too often), or an
-  unchecked download, is a finding; `meta/tests/dockerfiles.rs` and
-  `check-pinned-bases` pin these. The `prebuilt` target must COPY the release asset unchanged, so
-  the image binary stays byte-identical to it (`scripts/image-test.sh` checks the sha256).
+  Adding root, a shell or a package manager to the base stage, a base on `latest` or with no tag, a
+  digest pin on a dhi.io base (they are tag-only on purpose: dhi.io rebuilds too often), or an
+  unchecked download, is a finding. `meta/tests/dockerfiles.rs` and `check-pinned-bases` guard the
+  pins and the downloads, the image test's full tier the non-root user; nothing guards against a
+  shell or a package manager. The `prebuilt` target must COPY the release asset unchanged, so the
+  image binary stays byte-identical to it (`scripts/image-test.sh` checks the sha256).
 - `docs/release.md` is the release contract: the `guard` job refuses any ref but `main`; the mode
   comes from fail-closed lookups (only "not found" reads as absent); the image is built once, from
   the binaries the `build` job built (or the published ones `release-mode` verified), smoke-tested
@@ -207,15 +210,15 @@ grace period, awaits a fetch, or kicks sessions one by one breaks the budget.
   job), from the merge commit the run checked out and the base's `.github/ci-changes.rules`, and it
   fails closed: a path no rule matches, a diff it cannot establish, or a missing or malformed
   decision runs everything. Its `ci-result` accepts a skip only on an explicit, lowercase `false`,
-  and only with a result for every expected job. A push skips nothing but the advisory `audit`,
-  which the release's own `audit` job runs. A skip decided anywhere else, a condition that skips on
-  a missing decision, or a path under a `none` rule that code, tests or the image read, is a
-  finding.
-- Every workflow starts at `permissions: contents: read`; actions are pinned to a full commit
-  SHA. The one exception is `ai-review.yaml`: it calls ai-code-review's reusable workflows at `@v1`
-  on `pull_request_target`, and its `resolve` job writes outside the `release` environment. That
-  covers only this file calling those two workflows, with no step that checks out or runs code of
-  the pull request.
+  and only with a result for every expected job. A push skips only the advisory `audit`, which the
+  release's own `audit` job runs, and `conventional-commits`. A skip decided anywhere else, a
+  condition that skips on a missing decision, or a path under a `none` rule that code, tests or the
+  image read, is a finding.
+- Every workflow starts at `permissions: contents: read`; actions are pinned to a full commit SHA.
+  The one exception to the pin is `ai-review.yaml`: it calls ai-code-review's reusable workflows at
+  `@v1` on `pull_request_target`, and its `resolve` job writes contents and pull requests outside
+  the `release` environment. That covers only this file calling those two workflows, with no step
+  that checks out or runs code of the pull request.
 - **Commit type matches whether it ships.** `svu` derives the release from the Conventional
   Commits since the last tag, and PRs land as merge commits, so every commit counts. A change
   users should receive in the binary or the image typed `chore`, `docs`, `refactor` or `perf`
@@ -234,8 +237,8 @@ concrete failing input per candidate rather than asserting "looks fine".
   instead of the injected `Clock`.
 - **Contract drift**: a flag, environment variable, config key, topic, payload field, exit code
   or error text changed without updating every consumer and the docs (*Docs drift* below).
-- **Meta-tests**: a test under `meta/tests/` (pins, vacuous flags, Dockerfile invariants,
-  the CI skip decision, the license script) guards a claim about the repository rather than the
+- **Meta-tests**: a test under `meta/tests/` (pins, vacuous flags, Dockerfile invariants, the CI
+  skip decision, the release's job split) guards a claim about the repository rather than the
   product. Make the guarded thing go wrong and check the test notices: a test that passes because
   its input is empty, its file list matched nothing, its rule never ran, its tool was skipped
   or an allowlist entry swallows the new line is a
@@ -268,11 +271,11 @@ which spec line retires this surface, and does it change in this diff? If none, 
 
 ### (c) A new suppression has to show its work
 
-Any new `#[expect(...)]`, `# shellcheck disable=` or `# droast ignore=` must explain why the
-fix does not apply: for `too_many_lines`, what broke when the split was tried; for a cast, why the range
-is safe. A reason that restates the lint, or no reason, is a finding; so is an `#[allow]`
-anywhere (the workspace lints deny it in Rust code). The same holds for a lint relaxed in
-`[workspace.lints]` or `clippy.toml`, and for a member without `[lints] workspace = true`.
+Any new `#[expect(...)]`, `# shellcheck disable=` or `# droast ignore=` must explain why the fix
+does not apply: for `too_many_lines`, what broke when the split was tried; for a cast, why the range
+is safe. A reason that restates the lint, or no reason, is a finding; so is an `#[allow]` anywhere
+(the workspace lints deny it in Rust code). The same holds for a lint relaxed in `[workspace.lints]`
+or `clippy.toml`, and for a member without `[lints] workspace = true`.
 
 ### (d) Cross-file duplication
 

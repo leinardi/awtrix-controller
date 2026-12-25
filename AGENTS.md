@@ -64,6 +64,7 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
 - `src/run/` — wiring: config, logger, broker, controllers, the device event queue, the signal
   wait and the 2 s `SHUTDOWN_BUDGET`; `run::Exit` is service-kit's `Exit`, the exit code and the
   deadline `main` ends the runtime by. `src/version.rs` — the version strings (`buildinfo!`).
+- `src/state.rs` — `StateError` for a poisoned lock, and the first-failure signal that ends the run.
 - `src/broker/` — the embedded rmqtt broker: TCP and optional WebSocket listeners, and the hook
   that authenticates clients and reacts to connects.
 - `src/clientstate/` — the thread-safe registry of connected clients.
@@ -103,7 +104,7 @@ A Cargo workspace: the root package `awtrix-controller` (a library plus the bina
   `ci-changes`.
 - `.github/workflows/` — `ci.yaml` (`pre-commit-all`, `changes`, `rust`, `image`, `audit`,
   `conventional-commits` and the `ci-result` aggregator; the reviewdog jobs on pull requests),
-  `release.yaml` (`guard`, `ci-green`, `audit`, `build`, `release`;
+  `release.yaml` (`dependabot` on a push, `guard`, `ci-green`, `audit`, `build`, `release`;
   [`docs/release.md`](docs/release.md)), `scheduled-scan.yaml`, `pre-commit-warmup.yaml` and
   `ai-review.yaml` ([Pull request reviews](#pull-request-reviews)). Shared steps come from
   [gh-composite-actions](https://github.com/leinardi/gh-composite-actions), pinned by SHA, as every
@@ -191,10 +192,10 @@ Run before considering an edit done. `make check` applies to every row.
 | You edited | Run |
 | --- | --- |
 | `**/*.rs` | `make verify`, then `make check-stage` |
-| the rust-common `tag` in the root `Cargo.toml` | `cargo fetch` (only rust-common lines change in `Cargo.lock`), then `make verify`, `make rust-deny` and `cargo test --locked -p meta`, with the network ([Shared crates](#shared-crates-rust-common)); the `[patch]` table and a patched `Cargo.lock` are never committed |
+| the rust-common `tag` in the root `Cargo.toml` | `make rust-pin-bump TAG=vX.Y.Z` (never by hand), then `make verify`, `make rust-deny` and `cargo test --locked -p meta`, with the network ([Shared crates](#shared-crates-rust-common)); the `[patch]` table and a patched `Cargo.lock` are never committed |
 | `Cargo.toml`, `meta/Cargo.toml`, `Cargo.lock`, `deny.toml` | `make verify`, `make rust-deny` (network; the commit hook runs it too), `cargo test --locked -p meta --test toolchain --test workspace_lints` |
 | `rust-toolchain.toml`, `clippy.toml`, `rustfmt.toml` | `make verify`, `cargo test --locked -p meta --test toolchain` |
-| `deployments/docker/Dockerfile`, `droast.toml`, `.dockerignore` | `cargo test --locked -p meta --test dockerfiles --test toolchain` (droast runs in `make check`); gh-composite-actions' `check-pinned-bases/check-pinned-bases.sh --tag-only dhi.io deployments/docker/Dockerfile`; `make rust-release-binaries`, then `make image-build-test`, and with QEMU `make image-build-test IMAGE_PLATFORM=linux/arm64 IMAGE_TEST_TIER=reduced`; `make docker-build` (all need a `dhi.io` login) |
+| `deployments/docker/Dockerfile`, `droast.toml`, `.dockerignore` | `cargo test --locked -p meta --test dockerfiles --test toolchain` (droast runs in `make check`); gh-composite-actions' `check-pinned-bases/check-pinned-bases.sh --tag-only dhi.io deployments/docker/Dockerfile`; `make rust-release-binaries`, then `make image-build-test`, and with QEMU `make image-build-test IMAGE_PLATFORM=linux/arm64 IMAGE_TEST_TIER=reduced`; `make docker-build` (the image builds need a `dhi.io` login) |
 | `scripts/image-test.sh`, the Makefile's `RUST_RELEASE_*` settings | `make rust-release-binaries`, then `make image-build-test` (and the arm64 run above); keep `docs/release.md#what-ci-proves` true |
 | `.trivyignore.yaml` | every entry scoped to paths or purls, with a statement and an `expired_at`; scan the prebuilt image with the latest Trivy as `trivy-gate` runs it (`--ignore-unfixed --severity HIGH,CRITICAL --ignorefile .trivyignore.yaml`) |
 | `.github/ci-changes.rules` | `cargo test --locked -p meta --test ci_gates`; keep the skip rule in [GitHub conventions](#github-conventions) and `docs/release.md#required-checks` true |
@@ -266,14 +267,16 @@ declares `[lints] workspace = true`, and every lint and test command runs worksp
 
 ## GitHub conventions
 
-Shared by every `leinardi/*` repository.
-
-- **Jobs:** every job sets `timeout-minutes` (a composite action cannot time out its own steps).
-  Every checkout that pushes nothing sets `persist-credentials: false`; the release's checkout
-  sets it too, and its tag push passes the token to that one `git push`. Every job that holds a
-  write permission or `id-token` runs in the `release` environment, except the `resolve` job of
-  `ai-review.yaml`, which calls ai-code-review's reusable workflow and holds no secret.
-- **No gate passes on nothing, and only `changes` decides a skip.** A CI job may be skipped only
+- **Jobs:** every job with steps of its own sets `timeout-minutes` (a composite action cannot time
+  out its own steps, and a job that calls a reusable workflow cannot set it). Every checkout sets
+  `persist-credentials: false`, the release's too: its tag push passes the token to that one
+  `git push`. Only the `release` job, in the `release` environment, may write packages or
+  attestations or hold `id-token`. The only write permissions outside it are the reviewdog jobs'
+  `pull-requests`, the warm-up's `actions`, and the `contents` and `pull-requests` of
+  `ai-review.yaml`'s `resolve` job, which holds no secret; the scheduled scan's `ignorefile` job
+  writes with a GitHub App token.
+- **No gate passes on nothing, and only `changes` decides a skip**, apart from
+  `conventional-commits`, which runs on pull requests only. Any other CI job may be skipped only
   when the changed paths of the checked-out merge commit cannot affect it, as decided by
   gh-composite-actions' `ci-changes` with the base commit's `.github/ci-changes.rules` (`ci.yaml`'s
   `changes` job). It fails closed: a path no rule matches, a diff it cannot establish, a change of
@@ -287,7 +290,8 @@ Shared by every `leinardi/*` repository.
   cancels the older one; every other run (a push to the default branch, a dispatch) gets its own
   group, `${{ github.run_id }}`, because GitHub keeps one pending run per group and the release
   gate needs CI on the exact commit (see `ci.yaml`). A warm-up uses `<name>-${{ github.ref }}`,
-  never a static group. The release uses the one `release` group and is never cancelled.
+  never a static group. A dispatched release and a push that merges a Dependabot pull request share
+  the one `release` group; no run of `release.yaml` is cancelled once it started.
 - **Caches:** the default branch is the only writer, because every pull request can restore its
   caches and the default branch cannot restore a pull request's. The pre-commit cache is saved only
   by `pre-commit-warmup.yaml`; CI restores it with `actions/cache/restore` under the same key,
@@ -297,8 +301,9 @@ Shared by every `leinardi/*` repository.
   `ci-static`; one writer each, and never a `key` beside `shared-key`, which the action ignores);
   the release's `build` job writes its own, `prefix-key: release`. No image build uses a layer
   cache: the prebuilt target is the base plus one COPY.
-- **pre-commit** is pinned to the same version in CI, the warm-up and the
-  `gha-pre-commit-reviewdog-actions` jobs (their `pre-commit-version` input).
+- **pre-commit** has one version: the one `ci.yaml` installs has to equal the default of the pinned
+  warm-up workflow (`pre_commit_version`) and of the pinned `gha-pre-commit-reviewdog-actions`
+  (`pre-commit-version`), which no job here sets. No test checks it.
 - **Release:** `release.yaml` is a `workflow_dispatch` with an optional `version` and a `dry_run`,
   built from gh-composite-actions (`release-version`, `require-ci-green`, `release-mode`,
   `toolchain-record`, `toolchain-recover`, `check-pinned-bases`, `trivy-gate`,
